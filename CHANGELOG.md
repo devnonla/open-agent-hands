@@ -7,6 +7,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-03
+
+**The shared Core MCP key is gone.** Every agent now has its own key from a one-time setup code. Agents set up with the old key stop working after this update: copy a new setup prompt from **Connect** and paste it into each one.
+
+### Changed
+
+- **Setup prompts no longer contain the key.** Each **Copy setup prompt** creates a one-time setup code (`ah_setup_…`) that expires after 10 minutes. `oahctl login <url> ah_setup_…` swaps it for a key and saves the key without printing it; the MCP prompt does the swap inside the `claude mcp add` command. The exchange endpoint is `POST /mcp/core/exchange`. Older `oahctl` versions don't know setup codes, so update the client.
+- **Connect → CLI and MCP are steps.** CLI: install, then one connect command. MCP: the endpoint, then a command that prints a key for one client. Each copy has a fresh setup code.
+- **Claude Code plugin.** A new setup reference covers installing the server (Docker on a VPS, or the binary) and connecting Claude Code, Codex, Cursor and other MCP clients, so an agent with only the skill can set everything up. It also says what to do when the agent was disconnected, and never to print its saved key. Update it with `claude plugin update agenthands@agenthands`.
+
+### Removed
+
+- **The macOS app.** Agent Hands is a server you run on a VPS, where agents on any machine and other apps can reach it, so the Tauri menu bar app, its updater and `OpenAgentHands-darwin-*.app.tar.gz` are gone. `install.sh` now installs the `agenthands` binary on macOS too. If you used the app, move your data to a server (copy `~/.open-agent-hands`) or keep running the binary, then delete `/Applications/Open Agent Hands.app`.
+- **The shared Core MCP key**, its **Rotate** button and `POST /api/core-mcp/rotate`. `GET /api/core-mcp` no longer returns a key.
+
+### Added
+
+- **Edit datatable structure.** `datatable_update_columns` renames columns (row values move with them) and changes type, options or required. Values that fit are stored in the new type (`"5"` becomes `5`); if any row would not fit, nothing changes and the error says how many rows. `datatable_delete_columns`, `datatable_rename_table` and `datatable_delete_table` round it out. Before this, `oahctl` and the Core MCP could add columns but not change or remove them. Column changes from the web UI go through the same checks.
+- **API keys can reach storage.** Pick the storage spaces a key may use, or all of them, next to its datatables and KV keys. Scripts read, write, list and delete files over `/api/v1/storage` (`GET /storage/:space/:key`, `PUT` with the raw bytes). Keys made before this reach no storage until you give them spaces. The setup prompt on each key's page covers storage too.
+- **Manage API keys from the Core MCP and `oahctl`.** `api_key_create` makes a key for another site or service. It shows the key only after the user agrees it may appear in the chat (`confirm=true`); otherwise it returns the exact `oahctl` command for the user to run in their own terminal. `api_key_list` shows each key's access by name, `api_key_update` changes its name or what it can reach (`"all"` or a list of datatable projects, KV keys and spaces), and `api_key_revoke` and `api_key_delete` stop it. Key names are now unique.
+- **Connections.** Every setup code an agent swaps gets its own key, named after the client and machine (`oahctl on macbook`, `Claude Code on macbook`). The CLI and MCP tabs of **Connect** list them with when each was last used, and disconnecting one stops only that agent.
+
+### Fixed
+
+- **`create_tool` no longer leaves a broken tool behind.** Code without `export default` (or a `return`) was rejected after the tool had already been saved. It is now checked first, the same way for the Core MCP and the web UI.
+- **`agenthands.datatable.query({ ids })` works.** The guide listed `ids`, but the runtime dropped it.
+- **Editing a secret no longer fills the search box.** The browser took the value field for a login form and put a saved username into **Search keys**. Password fields other than the login now ask browsers not to autofill them (`devnonla-ui` 0.20.5).
+- **Tool folder names stay unique** when created or renamed from the web UI, as they already were through the Core MCP.
+- **One runtime SDK for tools, jobs and sites.** They had three separate copies that had drifted apart. Site backends gain `secrets.get(KEY, default)`, and every `query` result also has `rows` as well as `items`.
+
 ## [0.6.0] - 2026-11-24
 
 **Some Core MCP tools were renamed** (see Changed). Agents pick up the new names from `tools/list`, but prompts or scripts that call the old names need updating. Update the Claude Code plugin too: `claude plugin update agenthands@agenthands`.
@@ -33,6 +63,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
+- **The macOS app.** Agent Hands is a server you run on a VPS, where agents on any machine and other apps can reach it, so the Tauri menu bar app, its updater and `OpenAgentHands-darwin-*.app.tar.gz` are gone. `install.sh` now installs the `agenthands` binary on macOS too. If you used the app, move your data to a server (copy `~/.open-agent-hands`) or keep running the binary, then delete `/Applications/Open Agent Hands.app`.
 - **Core MCP card under MCP Servers.** The Core MCP key and setup now live on the **Connect** page.
 
 ## [0.5.1] - 2026-11-23
@@ -73,6 +104,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
+- **The macOS app.** Agent Hands is a server you run on a VPS, where agents on any machine and other apps can reach it, so the Tauri menu bar app, its updater and `OpenAgentHands-darwin-*.app.tar.gz` are gone. `install.sh` now installs the `agenthands` binary on macOS too. If you used the app, move your data to a server (copy `~/.open-agent-hands`) or keep running the binary, then delete `/Applications/Open Agent Hands.app`.
 - **Workspaces.** The workspace picker, **Settings → Workspace**, the `workspace` argument and the `list_workspaces`, `create_workspace`, `update_workspace` and `delete_workspace` tools are gone. On upgrade, every workspace is merged into one space. When a name already exists, the one from another workspace gets the workspace name added:
   - tools get `_<workspace>`, e.g. `send_email` from workspace "Client A" becomes `send_email_client_a`;
   - KV and secret keys get `_<WORKSPACE>`, e.g. `API_TOKEN_CLIENT_A`;
@@ -112,6 +144,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
+- **The macOS app.** Agent Hands is a server you run on a VPS, where agents on any machine and other apps can reach it, so the Tauri menu bar app, its updater and `OpenAgentHands-darwin-*.app.tar.gz` are gone. `install.sh` now installs the `agenthands` binary on macOS too. If you used the app, move your data to a server (copy `~/.open-agent-hands`) or keep running the binary, then delete `/Applications/Open Agent Hands.app`.
 - **The tool on/off switch.** Tools no longer have an active state. Every tool assigned to a hosted MCP server is listed and callable. The switch on the tool page, the "Inactive" tag and the `active` argument of `update_tool` are gone, and the `agent_tools.is_active` column is dropped on upgrade. Tools that were switched off become callable again.
 
 ## [0.2.1] - 2026-11-20
@@ -163,6 +196,7 @@ Open Agent Hands is a local server where AI coding agents (Claude Code, Codex) b
 
 ### Removed
 
+- **The macOS app.** Agent Hands is a server you run on a VPS, where agents on any machine and other apps can reach it, so the Tauri menu bar app, its updater and `OpenAgentHands-darwin-*.app.tar.gz` are gone. `install.sh` now installs the `agenthands` binary on macOS too. If you used the app, move your data to a server (copy `~/.open-agent-hands`) or keep running the binary, then delete `/Applications/Open Agent Hands.app`.
 - In-app agents, chat, LLM providers, skills, teams, public chat sharing and Open Graph images.
 - Coding-agent panels in tools, jobs, datatables and sites.
 - The outbound remote MCP client. Hosted MCP servers at `/mcp/:id` remain.

@@ -1,6 +1,6 @@
 {
   "name": "agenthands",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "type": "module",
   "description": "Agent Hands — local server for tools, MCP, KV and datatables that Claude Code / Codex connect to.",
   "license": "MIT",
@@ -33,7 +33,7 @@
     "build:binary": "bun scripts/build-binary.ts --skip-web",
     "build:cli": "bun scripts/build-cli.ts",
     "build:binary:all": "bun run build:web && bun scripts/build-binary.ts --skip-web --all",
-    "build:desktop": "bun scripts/build-desktop.ts"
+    "sync:docs": "bun scripts/sync-docs.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "1.9.4",
