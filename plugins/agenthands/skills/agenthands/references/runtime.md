@@ -31,7 +31,7 @@ await crm.set("LAST_SYNC_AT", new Date().toISOString());
 Project and table are names or ids. See [datatables.md](datatables.md) for column types, errors and the full `where` syntax.
 - `agenthands.datatable.list_projects()` returns `{ id, name }[]`.
 - `agenthands.datatable.get_schema(project)` returns `{ project, tables: [{ id, name, columns: [{ name, type, options, required }] }] }`.
-- `agenthands.datatable.query(project, table, { where?, order_by?, limit?, offset? })` returns `{ items: [{ id, tableId, data, createdAt, updatedAt }], total, limit, offset }`. Column values are under `item.data`. Default limit is 50, maximum 500. Page with `offset`. Default order is newest first.
+- `agenthands.datatable.query(project, table, { where?, ids?, order_by?, limit?, offset? })` returns `{ items: [{ id, tableId, data, createdAt, updatedAt }], total, limit, offset }`. Column values are under `item.data`. Default limit is 50, maximum 500. Page with `offset`. Default order is newest first. `ids` (up to 500 row ids) limits the result to those rows.
 - `agenthands.datatable.insert(project, table, rows[])` with objects keyed by column name.
 - `agenthands.datatable.update(project, table, rowId, data)` changes only the given fields. `rowId` is `item.id` from a query.
 - `agenthands.datatable.delete(project, table, rowIds[])`.

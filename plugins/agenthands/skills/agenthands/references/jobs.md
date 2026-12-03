@@ -47,5 +47,6 @@ agenthands.output({ synced: issues.length });
 - `get_job_runs(job)` lists recent runs, newest first (default 5, max 20), with `status`, `error`, a short `output` and `logCount`, but no logs. Pass `run` (a run id) for that run with `input`, `output` and its last 50 log lines; `log_offset` and `log_limit` (max 500) page through the rest. Read them after every change to confirm it works.
 - Long log lines are cut to 500 characters and big `input`/`output` to 20000 characters of JSON (an `outputTruncated` field says so).
 - `clear_job_runs` with `confirm=true` deletes the finished run history of a job. Queued and running runs stay. Use it only when the user asks.
+- `delete_job(job)` removes the job and its schedule. Ask the user first.
 - Run it once with `run_job wait=true` before telling the user a job is done.
 - Config agents write (cron, code, timeout, retries) is read-only in the UI. People pause, resume, start runs and clear run history.

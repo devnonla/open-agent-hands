@@ -4,9 +4,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Overview
 
-Agent Hands (`agenthands`) is a local, single-binary server for **tools, MCP, KV, secrets, datatables, file storage and cron jobs**. AI coding agents (Claude Code, Codex) connect to it over MCP. Stack: Bun + Hono API, React 19/Vite UI, SQLite via Drizzle. Bun workspaces are `src/server`, `src/web` and `src/cli`. Requires Bun ≥ 1.4.3.
+Agent Hands (`agenthands`) is a self-hosted, single-binary server, meant to run on a VPS, for **tools, MCP, KV, secrets, datatables, file storage and cron jobs**. AI coding agents (Claude Code, Codex) connect to it over MCP. Stack: Bun + Hono API, React 19/Vite UI, SQLite via Drizzle. Bun workspaces are `src/server`, `src/web` and `src/cli`. Requires Bun ≥ 1.4.3.
 
-It has no in-app LLM agents. The agent, chat, provider, skill and team features, the outbound remote MCP client, multi-user management and roles, workspaces, plus Postgres, were removed on purpose. The root `Dockerfile` and `docker-compose.yml` only package the single binary for a VPS; keep them that thin. The `Dockerfile` default target builds from source, and its `release` target wraps a prebuilt linux binary for the GHCR image that `docker-compose.yml` pulls. It is single-user: one account created at `/setup`, and every authenticated request has full access. Don't reintroduce them.
+It has no in-app LLM agents. The agent, chat, provider, skill and team features, the outbound remote MCP client, multi-user management and roles, workspaces, Postgres and the macOS desktop app (Tauri) were removed on purpose: it runs as a server reached over the network, not as a local app. The root `Dockerfile` and `docker-compose.yml` only package the single binary for a VPS; keep them that thin. The `Dockerfile` default target builds from source, and its `release` target wraps a prebuilt linux binary for the GHCR image that `docker-compose.yml` pulls. It is single-user: one account created at `/setup`, and every authenticated request has full access. Don't reintroduce them.
 
 ## Product principle: agent-first, human-observes
 
@@ -26,7 +26,6 @@ bun install
 bun run dev                    # server :18429 (data ~/.open-agent-hands-dev, bun --watch) + Vite HMR http://localhost:18430 (proxies /api, /ws, /mcp). Port 8429 (the binary default) and ~/.open-agent-hands stay free for the installed binary.
 bun run build                  # vite build web, then compile single binary → dist/agenthands
 bun run build:binary:all       # cross-compile dist/agenthands-{darwin,linux}-{arm64,x64}
-bun run build:desktop          # binary + Tauri app → desktop/src-tauri/target/release/bundle/{macos,dmg} (needs Rust; --skip-binary, --debug)
 bun run start                  # run server from source
 bun run test                   # bun test src/server/src/__tests__/ src/cli/test/
 bun test src/server/src/__tests__/tools.test.ts -t "name"   # single file / test
@@ -35,33 +34,33 @@ bun run typecheck              # web (cd src/web && bun check)
 bun run typecheck:server       # server (cd src/server && bun check)
 bun run typecheck:cli          # oahctl CLI (cd src/cli && bun check)
 bun run build:cli              # dist/oahctl.js, the oahctl client (Node 18+ or Bun)
+bun run sync:docs              # regenerate the README Core MCP tool table from the catalog
 ```
 
 CI (`.github/workflows/ci.yml`) runs lint, both typechecks and tests. Use Conventional Commits (`feat(scope): …`) and branches named `feat/`, `fix/`, `docs/`, `refactor/` or `chore/`.
 
 **Releasing:** always follow the `release` skill (`.claude/skills/release/SKILL.md`), every gate, in order. Pushing a `v*` tag runs `release.yml`:
 - an ubuntu job builds the 4 binaries, the `oahctl` client (`dist/oahctl.js`) and `install.sh`, and creates the release with notes taken from the matching `CHANGELOG.md` section;
-- a `docker` job wraps the linux binaries in the `Dockerfile` `release` target and pushes `ghcr.io/devnonla/open-agent-hands` (`X.Y.Z`, `X.Y`, `latest`; amd64 + arm64);
-- a `macos-latest` job reuses the darwin binaries from that job and adds `OpenAgentHands-darwin-{arm64,x64}.app.tar.gz`.
+- a `docker` job wraps the linux binaries in the `Dockerfile` `release` target and pushes `ghcr.io/devnonla/open-agent-hands` (`X.Y.Z`, `X.Y`, `latest`; amd64 + arm64).
 
 Dry-run with `gh workflow run Release --ref main` before tagging. Never retag a published release; fix forward with a patch.
 
-**This machine runs the official install:** `/Applications/Open Agent Hands.app` on 8429 with real data in `~/.open-agent-hands`, plus `~/.local/bin/agenthands` symlinked into the app. Never smoke-test against those; use a spare port and `--data-dir` in the scratchpad. `bun run build` briefly rewrites `embedded-assets.ts`, which can kill a running `bun run dev`, so restart dev afterwards. Dev builds show a purple DEV badge and a `[DEV]` title (`IS_DEV_BUILD` in `components/AppLogo.tsx`).
+**This machine has a real install** on 8429 with real data in `~/.open-agent-hands` (an old Mac app build, plus `~/.local/bin/agenthands`). Never smoke-test against those; use a spare port and `--data-dir` in the scratchpad. `bun run build` briefly rewrites `embedded-assets.ts`, which can kill a running `bun run dev`, so restart dev afterwards. Dev builds show a purple DEV badge and a `[DEV]` title (`IS_DEV_BUILD` in `components/AppLogo.tsx`).
 
 ## Architecture
 
 ### Server (`src/server/src`)
 - `index.ts` is the CLI entry (`--port/--host/--data-dir`). It runs `initDb` (applies migrations), then `startJobsScheduler`, then `createAppServer` (`common/ws/create-app-server.ts`: Bun HTTP + `/ws` WebSocket for UI live updates via `wsHub`). `app.ts` mounts the routers and serves the SPA.
 - Feature code lives in `modules/<feature>/*.route.ts` + `*.service.ts`. The features are tools, tool-folders, my-mcp-servers (hosted MCP), sites, kvstore, secrets, datatables, storage, jobs, settings, auth, api-keys and v1.
-- **Core MCP** (`modules/core-mcp/`): a built-in admin MCP server at `POST /mcp/core`, authenticated with a single `ah_core_…` Bearer key. The key is generated on first use and stored encrypted in `configurations.core_mcp_key`; `/api/core-mcp` shows it and `/api/core-mcp/rotate` replaces it. `core-mcp.tools.ts` is the tool catalog. Each tool calls the existing services directly. `core-mcp-guide.ts` holds the authoring guide that `get_guide` returns. When you add a feature, add matching core tools.
+- **Core MCP** (`modules/core-mcp/`): a built-in admin MCP server at `POST /mcp/core`, authenticated with an `ah_core_…` Bearer key per connection (`core_mcp_connections`, stored as a SHA-256 hash, no shared key). The UI's `POST /api/core-mcp/setup-code` makes a one-time `ah_setup_…` code (in memory, 10 minutes); `POST /mcp/core/exchange` swaps it for a new connection key, which `oahctl login` saves without printing. `/api/core-mcp/connections` lists and disconnects them. `core-mcp.tools.ts` is the tool catalog. Each tool calls the existing services directly. `core-mcp-guide.ts` holds the authoring guide that `get_guide` returns. When you add a feature, add matching core tools.
 - **CLI `oahctl`** (`src/cli/`, its own workspace): a small client, separate from the server binary, that only speaks HTTP to `POST /mcp/core`. It must stay Node 18+ compatible (no Bun APIs; its tsconfig has only node types) and is built by `scripts/build-cli.ts` into one file, `dist/oahctl.js`, shipped as a release asset and installed by `install.sh` (`AGENTHANDS_CLI_ONLY=1` for the client alone). It saves several servers (`login`/`logout`/`servers`/`use`, `~/.config/agenthands/credentials.json`, mode 600) and picks one by `-s/--server`, `AGENTHANDS_SERVER`, `AGENTHANDS_URL`+`AGENTHANDS_KEY`, the nearest `.agenthands.json` (`pin`), then the default. Every other command is a Core MCP tool: the CLI reads `tools/list` and turns `inputSchema` into positionals and flags (`args.ts`), so a new core tool is a CLI command with no CLI change. Help groups tools by `_meta["agenthands/group"]`, which the server sets from `core-mcp-groups.ts`. `upload`/`download` wrap the storage link tools. Tests are in `src/cli/test/` and run against the real app.
 - **MCP plumbing**: `common/mcp/json-rpc.ts` is the shared stateless JSON-RPC/Streamable-HTTP handler used by both Core MCP and hosted MCP servers.
 - **Hosted MCP**: `modules/my-mcp-servers/mcp-http.route.ts` is a stateless JSON-RPC Streamable HTTP endpoint at `POST /mcp/:id`, authenticated with a per-server `ra_mcp_…` Bearer key. It exposes the tools assigned to that server and runs them through `executeTool`.
 - **Tool execution**: `modules/tools/common/tool-runner.ts` writes the tool code into a per-tool sandbox dir under `DATA_DIR`. It `bun add`s any detected imports, then spawns `process.execPath` wrapped by `common/sandbox` (bubblewrap on Linux, Seatbelt on macOS, otherwise unsandboxed). Tool metadata and the JSON schema come from `// @name`, `// @description` and `// @param` annotations (`common/code-annotations.ts`).
-- **Runtime SDK**: tools and jobs import `@agenthands/runtime` (`tools/common/runtime-sdk.ts`, `jobs/jobs-runtime-sdk.ts`); `@nonla-agents/runtime` and `nonlaagents` are written as legacy aliases. It's generated into the sandbox's `node_modules` and talks to a localhost RPC proxy (`runtime-proxy.ts`) for kv, secrets and datatable access.
+- **Runtime SDK** (`common/runtime-sdk/`): one SDK for tools, jobs and site backends. `core.ts` holds kv, secrets, datatable and storage; `tool.ts` re-exports it and `job.ts` adds `run`, `output`, `log` and `step`. `packages.ts` writes them as `@agenthands/runtime` (plus the legacy `@nonla-agents/runtime` and `nonlaagents`) into each tool sandbox, job run dir and site `.data-runtime` dir, and the site worker loads it from there. These files are imported only `with { type: "text" }`: importing one as code too makes the compiled binary bundle it as a module (`[object Object]` in the sandbox). They talk to the localhost RPC proxy (`runtime-proxy.ts`).
 - **Sites** (`modules/sites/`): React sites made of `app.tsx`, `backend.ts`, `styles.css` and `package.json`, with no review step: `updateSiteFile` writes both the `draft/` tree and the live tree, so every write is live at once. `sites-bundle.ts` bundles `app.tsx` with `Bun.build`; `sites-deps.ts` installs npm imports. `backend.ts` exports `handle({ request, params, query, agenthands, nonlaagents })` and runs in a subprocess (`sites-backend-runner.ts` → `sites-backend-worker.ts`). A compiled binary runs that worker by re-invoking itself with `__sites-backend-worker` (see `index.ts`). Published sites are served at `/public/sites/:slug`, optionally behind a password, with data and actions under `/api/public/sites/:slug`. Files live in `{DATA_DIR}/sites/<id>/`, with the draft tree in `draft/`.
-- **Storage** (`modules/storage/`): files grouped in spaces, Drive-style (do not call them buckets or objects). Metadata is in `storage_spaces` / `storage_files`; bytes live on disk at `{DATA_DIR}/storage/<space-id>/<file-id>` (keyed by id, never by the user's key). There is no size limit: every write streams to a temp file in the space folder while hashing (`writeStreamToFile`), then `commitFile` renames it into place, so never buffer whole bodies; `Bun.serve` sets `maxRequestBodySize` to `MAX_SAFE_INTEGER`. In a public space each file is served at `/public/storage/<public_token>/<file name>`: the token is random per file so links cannot be guessed or listed, every miss is the same 404, and responses carry `X-Robots-Tag: noindex`, `Referrer-Policy: no-referrer` and `Content-Security-Policy: sandbox`. Code uses `agenthands.storage.space(name)`: `put`/`get`/`stream` send raw bytes to `/storage/<space>/<key>` on the runtime proxy, `list`/`delete` go over JSON RPC.
-- **Update check** (`modules/settings/update-check.ts`): `GET /api/settings/update` reads the latest GitHub release (`AGENTHANDS_UPDATE_REPO`, default this repo, `off` disables) at most every 6h and returns the install kind (`docker` via `AGENTHANDS_INSTALL=docker` set in the image, `desktop`, `binary`, `source`) with its update command. It skips the network for `desktop` (own updater) and `source`. The web shows it in the sidebar and Settings → General.
+- **Storage** (`modules/storage/`): files grouped in spaces, Drive-style (do not call them buckets or objects). Metadata is in `storage_spaces` / `storage_files`; bytes live on disk at `{DATA_DIR}/storage/<space-id>/<file-id>` (keyed by id, never by the user's key). There is no size limit: every write streams to a temp file in the space folder while hashing (`writeStreamToFile`), then `commitFile` renames it into place, so never buffer whole bodies; `Bun.serve` sets `maxRequestBodySize` to `MAX_SAFE_INTEGER`. In a public space each file is served at `/public/storage/<public_token>/<file name>`: the token is random per file so links cannot be guessed or listed, every miss is the same 404, and responses carry `X-Robots-Tag: noindex`, `Referrer-Policy: no-referrer` and `Content-Security-Policy: sandbox`. Scripts outside reach files through `/api/v1/storage` with an API key scoped to spaces. Code uses `agenthands.storage.space(name)`: `put`/`get`/`stream` send raw bytes to `/storage/<space>/<key>` on the runtime proxy, `list`/`delete` go over JSON RPC.
+- **Update check** (`modules/settings/update-check.ts`): `GET /api/settings/update` reads the latest GitHub release (`AGENTHANDS_UPDATE_REPO`, default this repo, `off` disables) at most every 6h and returns the install kind (`docker` via `AGENTHANDS_INSTALL=docker` set in the image, `binary`, `source`) with its update command. It skips the network for `source`. The web shows it in the sidebar and Settings → General.
 - **Jobs**: cron scripts run by `jobs-runner.ts` with `process.execPath run main.ts`. `jobs-scheduler.ts` claims due jobs through lease columns.
 
 ### One shared space
@@ -74,21 +73,31 @@ Dry-run with `gh workflow run Release --ref main` before tagging. Never retag a 
 - Migrations are embedded via `import … with { type: "text" }` in `common/db/migrations/index.ts`. A new migration needs a new `00NN_name.sql` **and** an entry in that index.
 
 ### Claude Code plugin (`plugins/agenthands/`)
-- A plugin with one skill, `agenthands`, whose `SKILL.md` is a short index and `references/<group>.md` holds one file per group (tools, jobs, sites, datatables, mcp-servers, kv, secrets, storage, runtime). Listed by `.claude-plugin/marketplace.json`. Claude loads the skill locally, then reads only the reference it needs, so agents get the exact formats without a tool call.
-- Keep each reference in step with `core-mcp-guide.ts` and the Core MCP tools. When a tool's format or arguments change, update its reference. Bump `plugin.json` `version` only in a release where the plugin changed (the `release` skill checks this).
-
-### Desktop app (`desktop/`)
-- Tauri v2 shell in Rust (`desktop/src-tauri/src/main.rs`). It is not a Bun workspace. It bundles `dist/agenthands` as a sidecar (`externalBin`, copied to `src-tauri/binaries/agenthands-<rust-triple>` by `scripts/build-desktop.ts`).
-- On launch it checks `GET /api/health` on 8429. It reuses a running agenthands, refuses if another app holds the port, and otherwise spawns the sidecar with stdout/stderr going to `~/.open-agent-hands/logs/server.log`. The window shows `desktop/ui/index.html` until the server is healthy, then navigates to `http://127.0.0.1:8429`.
-- There is a menu bar tray with Open, Open in Browser, Start at Login (`tauri-plugin-autostart`), Check for Updates… and Quit, plus single-instance.
-- In-app updates use `tauri-plugin-updater`. Nothing about them is committed: `scripts/build-desktop.ts` turns them on only when `AGENTHANDS_UPDATER_PUBKEY`, `TAURI_SIGNING_PRIVATE_KEY` and `GITHUB_REPOSITORY` (or `AGENTHANDS_UPDATER_ENDPOINT`) are set. It passes the pubkey and endpoint via `--config` and as compile-time env (`option_env!`), so a fork without keys gets no updater and never pulls this repo's releases. The release workflow reads them from the `TAURI_SIGNING_PRIVATE_KEY(_PASSWORD)` secrets and the `TAURI_UPDATER_PUBKEY` variable, and `scripts/updater-manifest.ts` writes `latest.json`. The private key and password are also in `~/.tauri/agenthands-updater.*` on the maintainer's Mac. Closing the window hides it. Quit sends SIGTERM to the sidecar only if the app started it.
-- Keep it thin: features belong in the server and web UI, not in the shell.
+- A plugin with one skill, `agenthands`, whose `SKILL.md` is a short index and `references/<group>.md` holds one file per group (setup, tools, jobs, sites, datatables, mcp-servers, kv, secrets, storage, runtime). Listed by `.claude-plugin/marketplace.json`. Claude loads the skill locally, then reads only the reference it needs, so agents get the exact formats without a tool call. `setup.md` covers installing the server and connecting clients, for an agent that has the skill but no server yet; keep it in step with the Connect page and `install.sh`.
+- Keep each reference in step with `core-mcp-guide.ts` and the Core MCP tools (see **Keep everything in sync**). Bump `plugin.json` `version` only in a release where the plugin changed (the `release` skill checks this).
 
 ### Database
 SQLite only (`bun:sqlite`, `{DATA_DIR}/data.db`, WAL). The schema is in `common/db/schema.ts`, using the helpers in `common/db/columns.ts`: timestamps as unix-second integers, JSON as TEXT, booleans as integers. Tests run the real migrations on an in-memory DB (`__tests__/test-helpers.ts`). Datatable filtering uses SQLite `json_extract` / `json_each` (`datatable-where.util.ts`).
 
 ### Web (`src/web`)
 Feature modules live in `modules/<feature>/` and mirror the server. Shared API client, types and hooks are in `common/`; the Redux Toolkit store is in `store/` (`BaseReducer` CRUD slices). The UI uses `devnonla-ui` + Tailwind. Biome uses 2-space indent and a 320-column line width, and runs only on `src/web`.
+
+## Keep everything in sync
+
+One change updates every place that describes or uses it, in the same change. Never leave one copy behind.
+
+- **Logic lives once, in the service.** Validation, all-or-nothing batches and safety checks (e.g. a datatable column change that existing rows would not fit) go in `modules/<feature>/*.service.ts`. The HTTP route (UI), the Core MCP tool and the runtime proxy all call that one function; they only parse arguments and shape the result. Never re-implement a rule in a tool or route.
+- **One runtime SDK.** Change kv/secrets/datatable/storage calls only in `common/runtime-sdk/core.ts`; tools, jobs and sites all get it. A new SDK argument also needs `runtime-proxy.ts`, `core-mcp-guide.ts` and `references/runtime.md`.
+- **API key scopes are declared once.** `SCOPES` in `api-keys.service.ts` lists datatables, KV and storage; create, update, auth and the name-based Core MCP tools all loop over it. A new scope is one entry there plus its migration, a `/v1` route, a picker in `ApiKeyFormDialog` (options from `loadApiKeyScopeOptions`), a section in `apiKeyPrompt.ts` and `references/api-keys.md`.
+- **Shared shapes are constants.** Repeated input schemas and texts in `core-mcp.tools.ts` (e.g. `TABLE_REF`, `NEW_COLUMNS`, `COLUMN_CHANGES`, `COLUMN_TYPES_TEXT`) are defined once and spread in.
+- **The tool catalog is the source of truth for docs.** When you add, rename or change a Core MCP tool, in the same change update:
+  - the plugin reference for its group (`plugins/agenthands/skills/agenthands/references/<group>.md`, mapped in `core-mcp-docs.ts`);
+  - `core-mcp-guide.ts` if it affects how code is written;
+  - the README tool table: run `bun run sync:docs` (generated between `<!-- core-tools:* -->` markers, never edit by hand);
+  - UI hints that name the tool (`AskClaudeHint`, empty states);
+  - `CHANGELOG.md` under Unreleased.
+  The CLI needs no change: it reads `tools/list`.
+- `__tests__/docs-sync.test.ts` enforces this: the README table must match, every tool must be named in its plugin reference, and README, CLAUDE.md, the plugin, the guide and the web UI may only name tools that exist. Fix the docs, don't loosen the test.
 
 ## Conventions
 - Don't write code comments; the code is the source of truth.

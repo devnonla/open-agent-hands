@@ -23,4 +23,4 @@ Files for tools, jobs and sites: generated reports, exports, images, downloads t
 - In code: `agenthands.storage.space("reports").put(key, data)`, `.get(key)`, `.getText(key)`, `.getJson(key)`, `.list(prefix?)`, `.delete(key)`. See [runtime.md](runtime.md).
 - People can upload, download and delete files and switch a space public in the UI, so a file you wrote may have changed or gone.
 - Do not store secrets in files. Use [secrets.md](secrets.md).
-
+- A script outside this machine can reach a space over the HTTP API with an API key scoped to it; see [api-keys.md](api-keys.md).

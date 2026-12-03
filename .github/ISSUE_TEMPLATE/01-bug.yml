@@ -50,11 +50,9 @@ body:
       description: Which environment did you experience this issue in?
       multiple: true
       options:
-        - macOS (Local Dev)
-        - Linux (Local Dev)
-        - Windows (Local Dev)
+        - Docker image
         - Release binary
-        - Production deployment
+        - Built from source
     validations:
       required: true
   - type: input
