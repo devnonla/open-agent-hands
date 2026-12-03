@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { apiClient } from "src/common/api";
 
-export type InstallKind = "docker" | "desktop" | "binary" | "source";
+export type InstallKind = "docker" | "binary" | "source";
 
 export interface UpdateInfo {
   current: string;

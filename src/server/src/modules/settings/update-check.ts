@@ -1,7 +1,7 @@
 import rootPkg from "../../../../../package.json" with { type: "json" };
 import { EMBEDDED_WEB_ASSETS } from "../../embedded-assets.js";
 
-export type InstallKind = "docker" | "desktop" | "binary" | "source";
+export type InstallKind = "docker" | "binary" | "source";
 
 export interface UpdateInfo {
   current: string;
@@ -26,7 +26,6 @@ function updateRepo(): string | null {
 
 export function installKind(): InstallKind {
   if (process.env.AGENTHANDS_INSTALL === "docker") return "docker";
-  if (process.execPath.includes(".app/Contents/MacOS/")) return "desktop";
   if (Object.keys(EMBEDDED_WEB_ASSETS).length > 0) return "binary";
   return "source";
 }
@@ -74,7 +73,7 @@ export async function getUpdateInfo(): Promise<UpdateInfo> {
   const install = installKind();
   const repo = updateRepo();
   const base: UpdateInfo = { current, latest: null, updateAvailable: false, releaseUrl: null, install, command: null, checkedAt: null };
-  if (!repo || install === "desktop" || install === "source") return base;
+  if (!repo || install === "source") return base;
 
   if (!cached || cached.expiresAt <= Date.now()) {
     inFlight ??= fetchLatest(repo).finally(() => {

@@ -3,7 +3,6 @@ node_modules
 **/node_modules
 dist
 src/*/dist
-desktop
 *.log
 .env
 .claude

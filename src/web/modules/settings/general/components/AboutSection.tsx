@@ -21,7 +21,6 @@ export function AboutSection() {
 
   const status = (() => {
     if (!update) return null;
-    if (update.install === "desktop") return <Tag>Updates from the menu bar</Tag>;
     if (update.updateAvailable && update.latest) return <Tag color="#F2701A" variant="solid">v{update.latest} available</Tag>;
     if (update.latest) return <Tag color="success">Latest</Tag>;
     return null;
