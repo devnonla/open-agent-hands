@@ -1,16 +1,19 @@
-import { Card, Skeleton, Tag } from "devnonla-ui";
+import { Card, Tag } from "devnonla-ui";
 import { ConnectAgentPanel } from "src/components/ConnectAgentPanel";
-import { CLI_INSTALL_COMMAND, cliLoginCommand, maskKey } from "../common/snippets";
+import { CLI_INSTALL_COMMAND, cliLoginCommand } from "../common/snippets";
 import type { ConnectInfo } from "../common/useConnectInfo";
-import { CopyValue, RESPONSIVE_ROW } from "./CopyValue";
-import { KeyLabel } from "./KeyLabel";
-import { KeyValue } from "./KeyValue";
-import { TerminalDemo } from "./TerminalDemo";
+import type { ConnectionsState } from "../common/useConnections";
+import { useSetupCode } from "../common/useSetupCode";
+import { ConnectionsCard } from "./ConnectionsCard";
+import { Step } from "./Step";
 
-export function CliTab({ info }: { info: ConnectInfo }) {
-  const { server, key: apiKey, error, setKey } = info;
-  const pending = error ? <span className="text-xs text-destructive">{error}</span> : <Skeleton.Input active />;
-  const masked = apiKey ? maskKey(apiKey) : "ah_core_…";
+export function CliTab({ info, connections }: { info: ConnectInfo; connections: ConnectionsState }) {
+  const takeCode = useSetupCode();
+  const loginWith = (code: string) => cliLoginCommand(info.server, code);
+  const freshLogin = async () => {
+    const code = await takeCode();
+    return code ? loginWith(code) : null;
+  };
 
   return (
     <>
@@ -22,25 +25,17 @@ export function CliTab({ info }: { info: ConnectInfo }) {
             <Tag color="brand">Recommended</Tag>
           </span>
         }
-        description="Works in any agent that runs shell commands, with nothing to configure. Paste the prompt and the agent installs oahctl and logs in."
+        description="Paste it into your agent. It sets itself up."
       />
 
-      <TerminalDemo server={server} maskedKey={masked} />
-
-      <Card title="Command line">
-        <Card.Item label="Server" description="Address oahctl connects to." align="center" className={RESPONSIVE_ROW}>
-          <CopyValue shown={server} value={server} label="Copy server address" toast="Address copied" />
-        </Card.Item>
-        <Card.Item label={<KeyLabel />} description="Treat it like a password." align="center" className={RESPONSIVE_ROW}>
-          {apiKey ? <KeyValue apiKey={apiKey} onRotated={setKey} /> : pending}
-        </Card.Item>
-        <Card.Item label="Log in" description="Saves this server in oahctl." align="center" className={RESPONSIVE_ROW}>
-          {apiKey ? <CopyValue shown={cliLoginCommand(server, masked)} value={cliLoginCommand(server, apiKey)} label="Copy login command" toast="Login command copied" /> : pending}
-        </Card.Item>
-        <Card.Item label="Install" description="oahctl runs on Node 18+ or Bun." align="center" className={RESPONSIVE_ROW}>
-          <CopyValue shown={CLI_INSTALL_COMMAND} value={CLI_INSTALL_COMMAND} label="Copy install command" toast="Install command copied" />
-        </Card.Item>
+      <Card title="Or set it up yourself">
+        <div className="divide-y divide-border">
+          <Step n={1} title="Install" hint="Needs Node 18+ or Bun." command={CLI_INSTALL_COMMAND} value={CLI_INSTALL_COMMAND} toast="Install command copied" />
+          <Step n={2} title="Connect" hint="Each copy has a new code that works once, for 10 minutes." command={loginWith("ah_setup_…")} value={freshLogin} toast="Connect command copied" />
+        </div>
       </Card>
+
+      <ConnectionsCard connections={connections} clients={["cli"]} />
     </>
   );
 }

@@ -1,5 +1,6 @@
 import { Button, Input, Tooltip, Icon } from "devnonla-ui";
 import { type KeyboardEvent, type ReactNode, type RefObject, createContext, useContext, useEffect, useImperativeHandle, useRef, useState } from "react";
+import { NO_AUTOFILL } from "src/common/noAutofill";
 
 export interface NewSecretRowHandle {
   focusKey: () => void;
@@ -109,12 +110,12 @@ export function NewSecretProvider({ onCreate, onCancel, active, handleRef, child
 
 export function NewSecretKeyCell() {
   const { key, setKey, submitting, keyInputRef, onKeyKeyDown } = useNewSecret();
-  return <Input ref={keyInputRef} size="small" value={key} onChange={(e) => setKey(e.target.value.toUpperCase())} onKeyDown={onKeyKeyDown} placeholder="VARIABLE_NAME" disabled={submitting} />;
+  return <Input ref={keyInputRef} size="small" {...NO_AUTOFILL} value={key} onChange={(e) => setKey(e.target.value.toUpperCase())} onKeyDown={onKeyKeyDown} placeholder="VARIABLE_NAME" disabled={submitting} />;
 }
 
 export function NewSecretValueCell() {
   const { value, setValue, submitting, valueInputRef, onValueKeyDown } = useNewSecret();
-  return <Input ref={valueInputRef} size="small" type="password" value={value} onChange={(e) => setValue(e.target.value)} onKeyDown={onValueKeyDown} placeholder="Secret value..." disabled={submitting} />;
+  return <Input ref={valueInputRef} size="small" type="password" {...NO_AUTOFILL} autoComplete="new-password" value={value} onChange={(e) => setValue(e.target.value)} onKeyDown={onValueKeyDown} placeholder="Secret value..." disabled={submitting} />;
 }
 
 export function NewSecretActions() {

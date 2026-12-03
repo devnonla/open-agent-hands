@@ -4,9 +4,9 @@ import { usePublicUrl } from "src/common/hooks/usePublicUrl";
 
 export type CoreToolGroup = { group: string; tools: { name: string; description: string }[] };
 
-type CoreInfo = { key: string; toolCount: number; groups: CoreToolGroup[] };
+type CoreInfo = { toolCount: number; groups: CoreToolGroup[] };
 
-export type ConnectInfo = { server: string; key: string | null; groups: CoreToolGroup[]; toolCount: number; error: string | null; setKey: (key: string) => void };
+export type ConnectInfo = { server: string; groups: CoreToolGroup[]; toolCount: number; error: string | null };
 
 export function useConnectInfo(): ConnectInfo {
   const publicUrl = usePublicUrl();
@@ -18,7 +18,7 @@ export function useConnectInfo(): ConnectInfo {
     apiClient
       .get<CoreInfo>("/api/core-mcp")
       .then((next) => alive && setInfo(next))
-      .catch((err) => alive && setError(err instanceof Error ? err.message : "Failed to load the key"));
+      .catch((err) => alive && setError(err instanceof Error ? err.message : "Failed to load the tools"));
     return () => {
       alive = false;
     };
@@ -26,10 +26,8 @@ export function useConnectInfo(): ConnectInfo {
 
   return {
     server: publicUrl?.effective || window.location.origin,
-    key: info?.key ?? null,
     groups: info?.groups ?? [],
     toolCount: info?.toolCount ?? 0,
     error,
-    setKey: (key) => setInfo((prev) => (prev ? { ...prev, key } : prev)),
   };
 }

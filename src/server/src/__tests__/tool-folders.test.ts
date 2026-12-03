@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { Hono } from "hono";
-import { authRequest, createTestApp, setupAdmin } from "./test-helpers.js";
+import { STUB_CODE, authRequest, createTestApp, setupAdmin } from "./test-helpers.js";
 
 describe("Tool Folders API", () => {
   let app: Hono;
@@ -33,6 +33,13 @@ describe("Tool Folders API", () => {
     folderId = data.id as string;
   });
 
+  test("folder names stay unique from the UI too", async () => {
+    expect((await authRequest(app, token, "POST", "/api/tool-folders", { name: "integrations" })).status).toBe(400);
+    const other = (await (await authRequest(app, token, "POST", "/api/tool-folders", { name: "Scratch" })).json()) as { id: string };
+    expect((await authRequest(app, token, "PUT", `/api/tool-folders/${other.id}`, { name: "Integrations" })).status).toBe(400);
+    expect((await authRequest(app, token, "DELETE", `/api/tool-folders/${other.id}`)).status).toBe(200);
+  });
+
   test("GET /api/tool-folders — list folders with toolIds", async () => {
     const res = await authRequest(app, token, "GET", "/api/tool-folders");
     expect(res.status).toBe(200);
@@ -50,7 +57,7 @@ describe("Tool Folders API", () => {
       label: "Folder Tool",
       description: "Assigned to folder",
       parameters: { type: "object", properties: {}, required: [] },
-      codeContent: "",
+      codeContent: STUB_CODE,
       folderId,
     });
     const tool = (await toolRes.json()) as { id: string; folderId: string };
@@ -102,7 +109,7 @@ describe("Tool Folders API", () => {
       label: "Temp Folder Tool",
       description: "Will become ungrouped",
       parameters: { type: "object", properties: {}, required: [] },
-      codeContent: "",
+      codeContent: STUB_CODE,
       folderId: temp.id,
     });
     const tool = (await toolRes.json()) as { id: string };

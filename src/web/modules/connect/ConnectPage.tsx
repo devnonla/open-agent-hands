@@ -4,6 +4,7 @@ import { PageHeader } from "src/components/PageHeader";
 import { PageShell } from "src/components/PageShell";
 import { McpLogo } from "src/modules/my-mcp-servers/components/McpLogo";
 import { useConnectInfo } from "./common/useConnectInfo";
+import { useConnections } from "./common/useConnections";
 import { ApiTab } from "./components/ApiTab";
 import { CliTab } from "./components/CliTab";
 import { McpTab } from "./components/McpTab";
@@ -20,6 +21,7 @@ export default function ConnectPage() {
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const info = useConnectInfo();
+  const connections = useConnections();
   const segment = pathname.split("/").filter(Boolean)[1] ?? "";
   const active = TABS.find((tab) => tab.key === segment)?.key as ConnectTab | undefined;
 
@@ -30,7 +32,7 @@ export default function ConnectPage() {
       header={<PageHeader title="Connect" icon="connect" description="Let your agent work here." className="mb-0 pb-0" bordered={false} />}
       tabs={<Tabs aria-label="Ways to connect" activeKey={active} onChange={(tab) => navigate(`/connect/${tab}`)} items={TABS.map((tab) => ({ key: tab.key, label: tab.label, icon: tab.icon }))} />}
     >
-      <div className="@container flex w-full max-w-3xl flex-col gap-6 pt-1">{active === "cli" ? <CliTab info={info} /> : active === "mcp" ? <McpTab info={info} /> : <ApiTab />}</div>
+      <div className="@container flex w-full max-w-3xl flex-col gap-6 pt-1">{active === "cli" ? <CliTab info={info} connections={connections} /> : active === "mcp" ? <McpTab info={info} connections={connections} /> : <ApiTab />}</div>
     </PageShell>
   );
 }

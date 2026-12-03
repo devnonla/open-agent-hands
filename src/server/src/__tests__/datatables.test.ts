@@ -222,6 +222,17 @@ describe("Datatables API", () => {
     expect(queried.items.map((r) => r.data.score)).toEqual([1.5, 2.25]);
   });
 
+  test("PUT /api/datatables/columns/:id — same row checks as the Core MCP", async () => {
+    const schema = (await (await authRequest(app, token, "GET", `/api/datatables/projects/${projectId}/schema`)).json()) as { tables: { columns: { id: string; name: string }[] }[] };
+    const score = schema.tables[0].columns.find((c) => c.name === "score")!;
+    const bad = await authRequest(app, token, "PUT", `/api/datatables/columns/${score.id}`, { type: "boolean" });
+    expect(bad.status).toBe(400);
+    expect(((await bad.json()) as { message?: string; error?: string }).message ?? "").toContain("row(s)");
+    const ok = await authRequest(app, token, "PUT", `/api/datatables/columns/${score.id}`, { name: "points" });
+    expect(ok.status).toBe(200);
+    expect(((await ok.json()) as { name: string }).name).toBe("points");
+  });
+
   test("DELETE /api/datatables/columns/:id — strips name from rows", async () => {
     const res = await authRequest(app, token, "DELETE", `/api/datatables/columns/${columnId}`);
     expect(res.status).toBe(200);

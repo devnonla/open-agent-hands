@@ -7,7 +7,7 @@ import { parseToolArgs } from "../src/args.js";
 import { type CliIo, runCli } from "../src/cli.js";
 import { resolveServer } from "../src/config.js";
 import { _stopProxyHubForTests } from "../../server/src/modules/tools/common/runtime-proxy.js";
-import { authRequest, createTestApp, setupAdmin } from "../../server/src/__tests__/test-helpers.js";
+import { authRequest, connectCoreMcp, createTestApp, setupAdmin } from "../../server/src/__tests__/test-helpers.js";
 
 const LOCAL = "http://127.0.0.1:8429";
 const VPS = "https://hands.example.com";
@@ -16,6 +16,7 @@ describe("CLI", () => {
   let app: Hono;
   let cleanup: () => void;
   let coreKey: string;
+  let adminToken: string;
   let home: string;
 
   function makeIo(cwd = home, extra: Partial<CliIo> = {}) {
@@ -52,8 +53,8 @@ describe("CLI", () => {
     const t = await createTestApp();
     app = t.app;
     cleanup = t.cleanup;
-    const token = (await setupAdmin(app)).token;
-    coreKey = ((await (await authRequest(app, token, "GET", "/api/core-mcp")).json()) as { key: string }).key;
+    adminToken = (await setupAdmin(app)).token;
+    coreKey = await connectCoreMcp(app, adminToken);
     home = mkdtempSync(join(tmpdir(), "agenthands-cli-"));
   });
 
@@ -87,6 +88,23 @@ describe("CLI", () => {
     const r = await run(["login", coreKey, "http://localhost:9999", "--name", "tmp"]);
     expect(r.json()).toMatchObject({ server: "tmp", url: "http://localhost:9999" });
     expect((await run(["logout", "tmp"])).code).toBe(0);
+  });
+
+  test("login swaps a one-time setup code for its own key without printing it", async () => {
+    const { code } = (await (await authRequest(app, adminToken, "POST", "/api/core-mcp/setup-code")).json()) as { code: string };
+    const r = await run(["login", "http://localhost:9998", code, "--name", "setup"]);
+    expect(r.code).toBe(0);
+    expect(r.json()).toMatchObject({ server: "setup", setupCode: "used" });
+    const saved = (JSON.parse(readFileSync(r.json().config, "utf8")) as { servers: Record<string, { key: string }> }).servers.setup.key;
+    expect(saved).toMatch(/^ah_core_/);
+    expect(saved).not.toBe(coreKey);
+    expect(r.stdout.join("\n")).not.toContain(saved);
+    const list = (await (await authRequest(app, adminToken, "GET", "/api/core-mcp/connections")).json()) as { items: { name: string; client: string }[] };
+    expect(list.items.find((c) => c.client === "cli")?.name).toStartWith("oahctl on ");
+    const again = await run(["login", "http://localhost:9998", code, "--name", "setup2"]);
+    expect(again.code).toBe(1);
+    expect(again.stderr.join("\n")).toContain("refused the setup code");
+    expect((await run(["logout", "setup"])).code).toBe(0);
   });
 
   test("picks the server from flag, env, pin and default, and names it on stderr", async () => {

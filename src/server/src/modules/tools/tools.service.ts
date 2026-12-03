@@ -58,13 +58,32 @@ async function assertToolNameAvailable(name: string, excludeId?: string) {
   }
 }
 
+export function toolFieldsFromCode(code: string, overrides: { label?: string | null; description?: string | null; parameters?: unknown } = {}) {
+  const meta = parseMetaFromCode(code);
+  const label = (overrides.label?.trim() || meta.label || "").trim();
+  const description = (overrides.description?.trim() || meta.description || "").trim();
+  const missing: string[] = [];
+  if (!label) missing.push("// @name <Label> header");
+  if (!description) missing.push("// @description <text> header");
+  if (!code.split("\n").some((l) => l.trim() && !isAnnotationComment(l.trim()))) missing.push("code body");
+  if (!/export\s+default\b/.test(code) && !/\breturn\b/.test(code)) missing.push("export default async function main(input)");
+  if (missing.length) throw new BadRequestException(`Missing required: ${missing.join(", ")}. Nothing was saved.`);
+  const typeError = paramAnnotationError(code);
+  if (typeError) throw new BadRequestException(typeError);
+  const parameters = (overrides.parameters ?? buildJsonSchemaFromCode(code)) as NewAgentTool["parameters"];
+  return { label, name: meta.name || slugify(label, "_"), description, parameters, codeContent: syncAnnotationHeader(code, { label, description }, parameters) };
+}
+
 export async function createTool(
-  body: Pick<NewAgentTool, "name" | "label" | "description" | "parameters" | "codeContent" | "icon"> & {
+  body: Partial<Pick<NewAgentTool, "name" | "label" | "description" | "parameters" | "icon">> & {
+    codeContent: string;
     folderId?: string | null;
     sortOrder?: number;
   },
 ) {
-  const { folderId = null, sortOrder, ...rest } = body;
+  const { folderId = null, sortOrder, icon, ...input } = body;
+  const fields = toolFieldsFromCode(input.codeContent, input);
+  const rest = { ...fields, name: input.name || fields.name, draftCode: fields.codeContent, icon };
   await assertToolNameAvailable(rest.name);
   const tool: NewAgentTool = {
     ...rest,
@@ -91,42 +110,14 @@ export async function updateTool(id: string, body: Partial<NewAgentTool>) {
 
   if (body.icon !== undefined) body.icon = normalizeToolIcon(body.icon);
 
-  // Derive metadata from // @name / // @description / // @param comments, then
-  // canonicalize those headers in the stored code so share/export stays self-describing.
   if (typeof body.codeContent === "string") {
     const submittedCode = body.codeContent;
-    const code = submittedCode;
-    const meta = parseMetaFromCode(code);
-
-    // Code annotations are the source of truth — do not fall back to stored DB
-    // label/description, or deleting @name/@description would silently restore them.
-    const label = (body.label?.trim() || meta.label || "").trim();
-    const description = (body.description?.trim() || meta.description || "").trim();
-
-    const errors: string[] = [];
-    if (!label) errors.push("name");
-    if (!description) errors.push("description");
-    const codeLines = code.split("\n").filter((l) => {
-      const t = l.trim();
-      return t && !isAnnotationComment(t);
-    });
-    if (codeLines.length === 0) errors.push("code body");
-    if (!/export\s+default\b/.test(code) && !/\breturn\b/.test(code)) errors.push("export default");
-    if (errors.length > 0) {
-      throw new BadRequestException(`Missing required: ${errors.join(", ")}`);
-    }
-    const typeError = paramAnnotationError(code);
-    if (typeError) throw new BadRequestException(typeError);
-
-    const parameters = body.parameters ?? buildJsonSchemaFromCode(code);
-
-    body.label = label;
-    if (!body.name) body.name = meta.name || slugify(label, "_");
-    body.description = description;
-    body.parameters = parameters;
-    body.codeContent = syncAnnotationHeader(code, { label, description }, parameters);
-    // Publishing must not leave a stale AI draft (often the same body without headers).
-    // That mismatch re-opens the Accept overlay after Save/Accept.
+    const fields = toolFieldsFromCode(submittedCode, body);
+    body.label = fields.label;
+    if (!body.name) body.name = fields.name;
+    body.description = fields.description;
+    body.parameters = fields.parameters;
+    body.codeContent = fields.codeContent;
     if (body.draftCode === undefined || body.draftCode === submittedCode) {
       body.draftCode = body.codeContent;
     }

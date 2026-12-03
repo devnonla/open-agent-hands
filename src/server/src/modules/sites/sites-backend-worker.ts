@@ -4,7 +4,6 @@
  * Writes one JSON line to stdout: { ok: true, value } | { ok: false, error }.
  */
 
-import { createSiteRuntimeHttpClient } from "./sites-runtime-http.js";
 
 interface SerializedRequest {
   method: string;
@@ -67,7 +66,7 @@ async function main() {
   const params = await loadJsonFile<Record<string, string>>(process.env.SITE_PARAMS_PATH, {});
   const request = buildRequest(serialized, queryFile);
   const query = Object.keys(queryFile).length > 0 ? queryFile : Object.fromEntries(new URL(request.url).searchParams.entries());
-  const runtime = createSiteRuntimeHttpClient();
+  const runtime = ((await import(Bun.pathToFileURL(`${runtimeDir}/node_modules/@agenthands/runtime/index.ts`).href)) as { default: unknown }).default;
 
   const backendPath = `${runtimeDir}/backend.ts`;
   if (!(await Bun.file(backendPath).exists())) throw new Error("Missing backend.ts");

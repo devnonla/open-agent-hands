@@ -2,7 +2,16 @@ import { and, eq } from "drizzle-orm";
 import { type NewToolFolder, agentTools, getDb, toolFolders } from "../../common/db/client.js";
 import { type RawQuery, listQuery } from "../../common/db/list-query.util.js";
 import { qall, qone, qrun } from "../../common/db/query.js";
+import { BadRequestException } from "../../common/exceptions/http.exception.js";
 import { wsHub } from "../../common/ws/wsHub.js";
+
+async function assertFolderName(raw: unknown, excludeId?: string): Promise<string> {
+  const name = typeof raw === "string" ? raw.trim() : "";
+  if (!name) throw new BadRequestException("Folder name is required");
+  const rows = await qall(getDb().select({ id: toolFolders.id, name: toolFolders.name }).from(toolFolders));
+  if (rows.some((f) => f.id !== excludeId && f.name.toLowerCase() === name.toLowerCase())) throw new BadRequestException(`Tool folder "${name}" already exists`);
+  return name;
+}
 
 async function attachToolIds<T extends { id: string }>(folders: T[]) {
   const toolRows = await qall(getDb().select({ id: agentTools.id, folderId: agentTools.folderId }).from(agentTools));
@@ -27,13 +36,14 @@ export async function listToolFolders(query: RawQuery = {}) {
 }
 
 export async function createToolFolder(body: { name: string; description?: string }) {
+  const name = await assertFolderName(body.name);
   const db = getDb();
   const existing = await qall(db.select({ sortOrder: toolFolders.sortOrder }).from(toolFolders));
   const nextOrder = existing.reduce((max, row) => Math.max(max, row.sortOrder), -1) + 1;
 
   const folder: NewToolFolder = {
     id: crypto.randomUUID(),
-    name: body.name,
+    name,
     description: body.description ?? null,
     sortOrder: nextOrder,
     isActive: true,
@@ -45,7 +55,9 @@ export async function createToolFolder(body: { name: string; description?: strin
   return payload;
 }
 
-export async function updateToolFolder(id: string, body: Partial<Pick<NewToolFolder, "name" | "description">>) {
+export async function updateToolFolder(id: string, input: Partial<Pick<NewToolFolder, "name" | "description">>) {
+  const body = { ...(input.name !== undefined ? { name: await assertFolderName(input.name, id) } : {}), ...(input.description !== undefined ? { description: input.description } : {}) };
+  if (!Object.keys(body).length) throw new BadRequestException("Pass name and/or description to update");
   await qrun(
     getDb()
       .update(toolFolders)

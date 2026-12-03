@@ -53,6 +53,9 @@ export type WsEventType =
   | "storage:file-created"
   | "storage:file-updated"
   | "storage:file-deleted"
+  | "core-mcp:connection-created"
+  | "core-mcp:connection-updated"
+  | "core-mcp:connection-deleted"
   | "ping";
 
 export interface WsEvent<T = unknown> {

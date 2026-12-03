@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { Hono } from "hono";
-import { authRequest, createTestApp, setupAdmin } from "./test-helpers.js";
+import { STUB_CODE, authRequest, createTestApp, setupAdmin } from "./test-helpers.js";
 
 describe("Tools API", () => {
   let app: Hono;
@@ -128,7 +128,7 @@ describe("Tools API", () => {
       label: "Sort A",
       description: "A",
       parameters: { type: "object", properties: {}, required: [] },
-      codeContent: "",
+      codeContent: STUB_CODE,
     });
     expect(res.status).toBe(201);
     const data = (await res.json()) as { sortOrder: number };
@@ -144,7 +144,7 @@ describe("Tools API", () => {
       label: "Reorder A",
       description: "A",
       parameters: { type: "object", properties: {}, required: [] },
-      codeContent: "",
+      codeContent: STUB_CODE,
       folderId: folder.id,
     });
     const bRes = await authRequest(app, token, "POST", "/api/tools", {
@@ -152,7 +152,7 @@ describe("Tools API", () => {
       label: "Reorder B",
       description: "B",
       parameters: { type: "object", properties: {}, required: [] },
-      codeContent: "",
+      codeContent: STUB_CODE,
       folderId: folder.id,
     });
     const a = (await aRes.json()) as { id: string; sortOrder: number };
@@ -188,7 +188,7 @@ describe("Tools API", () => {
       label: "Move Ungrouped",
       description: "X",
       parameters: { type: "object", properties: {}, required: [] },
-      codeContent: "",
+      codeContent: STUB_CODE,
       folderId: folder.id,
     });
     const tool = (await createRes.json()) as { id: string };
@@ -213,7 +213,7 @@ describe("Tools API", () => {
       label: "Placeholder",
       description: "x",
       parameters: { type: "object", properties: {}, required: [] },
-      codeContent: "",
+      codeContent: STUB_CODE,
     });
     expect(createRes.status).toBe(201);
     const tool = (await createRes.json()) as { id: string };
@@ -233,7 +233,7 @@ describe("Tools API", () => {
       label: "Keep Meta",
       description: "Stored description",
       parameters: { type: "object", properties: { q: { type: "string" } }, required: ["q"] },
-      codeContent: "",
+      codeContent: STUB_CODE,
     });
     expect(createRes.status).toBe(201);
     const tool = (await createRes.json()) as { id: string };
@@ -273,7 +273,7 @@ describe("Tools API", () => {
       label: "Align Draft",
       description: "Stored description",
       parameters: { type: "object", properties: {}, required: [] },
-      codeContent: "",
+      codeContent: STUB_CODE,
     });
     expect(createRes.status).toBe(201);
     const tool = (await createRes.json()) as { id: string };
@@ -299,7 +299,7 @@ describe("Tools API", () => {
       label: "Parse Params",
       description: "Will be overwritten",
       parameters: { type: "object", properties: {}, required: [] },
-      codeContent: "",
+      codeContent: STUB_CODE,
     });
     expect(createRes.status).toBe(201);
     const tool = (await createRes.json()) as { id: string };
@@ -328,7 +328,7 @@ describe("Tools API", () => {
       label: "Empty Desc",
       description: "",
       parameters: { type: "object", properties: {}, required: [] },
-      codeContent: "",
+      codeContent: STUB_CODE,
     });
     expect(createRes.status).toBe(201);
     const tool = (await createRes.json()) as { id: string };

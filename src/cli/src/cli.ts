@@ -4,7 +4,7 @@ import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import type { ReadableStream as WebReadableStream } from "node:stream/web";
 import { describeTool, parseToolArgs } from "./args.js";
-import { type FetchFn, type RemoteTool, callOrThrow, callRemoteTool, listRemoteTools } from "./client.js";
+import { type FetchFn, type RemoteTool, SETUP_CODE_PREFIX, callOrThrow, callRemoteTool, exchangeSetupCode, listRemoteTools } from "./client.js";
 import { type CliEnv, CliError, LOCAL_URL, PROJECT_FILE, type ResolvedServer, assertServerName, configPath, defaultServerName, findProjectFile, loadConfig, normalizeUrl, resolveServer, saveConfig } from "./config.js";
 
 export type CliIo = {
@@ -27,8 +27,8 @@ Usage:
 
 Servers:
   login [url] [key] [--name <name>]           save a server (default ${LOCAL_URL} as "local").
-                                              key: the Core MCP key from <url>/connect;
-                                              asked for (hidden) when left out
+                                              key: a one-time ah_setup_ code from <url>/connect
+                                              (or a saved ah_core_ key); asked for when left out
   logout <name>                               forget a server
   servers                                     list saved servers and which one applies here
   use <name>                                  set the default server
@@ -105,7 +105,7 @@ async function readText(io: CliIo, path: string): Promise<string> {
 async function login(io: CliIo, argv: string[]): Promise<void> {
   const name = takeFlag(argv, "name");
   const key = takeFlag(name.rest, "key");
-  const isKey = (arg: string) => /^(ah_core_|ra_mcp_)/.test(arg);
+  const isKey = (arg: string) => /^(ah_core_|ah_setup_|ra_mcp_)/.test(arg);
   const keys = key.rest.filter(isKey);
   const urls = key.rest.filter((arg) => !isKey(arg));
   if (urls.length > 1 || keys.length > 1 || (keys.length && key.value)) throw new CliError(`Unexpected argument: ${key.rest.join(" ")}. Usage: oahctl login [url] [key] [--name <name>]`);
@@ -114,20 +114,22 @@ async function login(io: CliIo, argv: string[]): Promise<void> {
   let secret = keys[0] ?? key.value ?? io.env.AGENTHANDS_KEY;
   if (!secret) {
     if (io.stdinIsTty) {
-      io.stderr(`Open ${url}/connect and copy the Core MCP key.`);
-      secret = await io.readSecret("Core MCP key: ");
+      io.stderr(`Open ${url}/connect/cli and copy the connect command, or paste its ah_setup_ code here.`);
+      secret = await io.readSecret("Setup code: ");
     } else secret = await io.readStdin();
   }
   secret = secret.trim();
-  if (!secret) throw new CliError("No key given. Pass --key, set AGENTHANDS_KEY, or pipe it on stdin.");
-  if (secret.startsWith("ra_mcp_")) throw new CliError(`That is a hosted MCP server key. The CLI needs the Core MCP key (ah_core_…) from ${url}/connect.`);
+  if (!secret) throw new CliError(`No setup code given. Copy the connect command from ${url}/connect/cli.`);
+  if (secret.startsWith("ra_mcp_")) throw new CliError(`That is a hosted MCP server key. Copy the connect command from ${url}/connect/cli instead.`);
+  const viaSetupCode = secret.startsWith(SETUP_CODE_PREFIX);
+  if (viaSetupCode) secret = await exchangeSetupCode(io.fetch, url, secret);
   const tools = await listRemoteTools(io.fetch, { name: serverName, url, key: secret });
   const config = loadConfig(io.env);
   const replaced = serverName in config.servers;
   config.servers[serverName] = { url, key: secret };
   if (!config.default || !config.servers[config.default]) config.default = serverName;
   saveConfig(io.env, config);
-  out(io, { ok: true, server: serverName, url, tools: tools.length, replaced, default: config.default, config: configPath(io.env) });
+  out(io, { ok: true, server: serverName, url, tools: tools.length, replaced, default: config.default, config: configPath(io.env), ...(viaSetupCode ? { setupCode: "used" } : {}) });
 }
 
 function logout(io: CliIo, argv: string[]): void {

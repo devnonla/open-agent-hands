@@ -8,6 +8,8 @@ import dropWorkspaces from "./0007_drop_workspaces.sql" with { type: "text" };
 import kvProjects from "./0008_kv_projects.sql" with { type: "text" };
 import kvDefaultProject from "./0009_kv_default_project.sql" with { type: "text" };
 import storage from "./0010_storage.sql" with { type: "text" };
+import coreMcpConnections from "./0011_core_mcp_connections.sql" with { type: "text" };
+import apiKeyStorage from "./0012_api_key_storage.sql" with { type: "text" };
 
 export const MIGRATIONS: ReadonlyArray<{ name: string; sql: string }> = [
   { name: "0001_init.sql", sql: init },
@@ -20,4 +22,6 @@ export const MIGRATIONS: ReadonlyArray<{ name: string; sql: string }> = [
   { name: "0008_kv_projects.sql", sql: kvProjects },
   { name: "0009_kv_default_project.sql", sql: kvDefaultProject },
   { name: "0010_storage.sql", sql: storage },
+  { name: "0011_core_mcp_connections.sql", sql: coreMcpConnections },
+  { name: "0012_api_key_storage.sql", sql: apiKeyStorage },
 ];

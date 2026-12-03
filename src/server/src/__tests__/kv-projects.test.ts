@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { Hono } from "hono";
 import { _stopProxyHubForTests } from "../modules/tools/common/runtime-proxy.js";
-import { authRequest, createTestApp, setupAdmin } from "./test-helpers.js";
+import { authRequest, createTestApp, setupAdmin, connectCoreMcp } from "./test-helpers.js";
 
 describe("KV projects", () => {
   let app: Hono;
@@ -30,7 +30,7 @@ describe("KV projects", () => {
     app = t.app;
     cleanup = t.cleanup;
     token = (await setupAdmin(app)).token;
-    coreKey = ((await (await authRequest(app, token, "GET", "/api/core-mcp")).json()) as { key: string }).key;
+    coreKey = await connectCoreMcp(app, token);
   });
 
   afterAll(() => {

@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { Hono } from "hono";
 import { _stopProxyHubForTests } from "../modules/tools/common/runtime-proxy.js";
-import { authRequest, createTestApp, setupAdmin } from "./test-helpers.js";
+import { authRequest, connectCoreMcp, createTestApp, setupAdmin } from "./test-helpers.js";
 
 describe("Core MCP", () => {
   let app: Hono;
@@ -41,15 +41,15 @@ describe("Core MCP", () => {
     cleanup();
   });
 
-  test("admin API returns a stable key and requires login", async () => {
+  test("admin API lists tools without any shared key and requires login", async () => {
     expect((await app.request("/api/core-mcp")).status).toBe(401);
-    const first = (await (await authRequest(app, token, "GET", "/api/core-mcp")).json()) as { key: string; path: string; toolCount: number };
-    const second = (await (await authRequest(app, token, "GET", "/api/core-mcp")).json()) as { key: string };
-    expect(first.key).toMatch(/^ah_core_[0-9a-f]{64}$/);
-    expect(second.key).toBe(first.key);
-    expect(first.path).toBe("/mcp/core");
-    expect(first.toolCount).toBeGreaterThan(30);
-    coreKey = first.key;
+    const info = (await (await authRequest(app, token, "GET", "/api/core-mcp")).json()) as { key?: string; path: string; toolCount: number };
+    expect(info.key).toBeUndefined();
+    expect(info.path).toBe("/mcp/core");
+    expect(info.toolCount).toBeGreaterThan(30);
+    expect((await authRequest(app, token, "POST", "/api/core-mcp/rotate")).status).toBe(404);
+    coreKey = await connectCoreMcp(app, token, { name: "test runner", client: "cli" });
+    expect(coreKey).toMatch(/^ah_core_[0-9a-f]{64}$/);
   });
 
   test("rejects missing or wrong keys", async () => {
@@ -94,6 +94,10 @@ describe("Core MCP", () => {
     expect(bad.text).toContain('mode {"loud"|"quiet"}, count {int}');
     expect(bad.text).toContain("{enum:loud|quiet}");
     expect(((await call("list_tools")).value as { name: string }[]).map((t) => t.name)).not.toContain("bad_params");
+    const noBody = await call("create_tool", { code: "// @name Half Done\n// @description No main\nconst x = 1;\n" });
+    expect(noBody.isError).toBe(true);
+    expect(noBody.text).toContain("export default");
+    expect(((await call("list_tools")).value as { name: string }[]).map((t) => t.name)).not.toContain("half_done");
     const badUpdate = await call("edit_tool_code", { tool: "greeter", edits: [{ old_string: "{string} name", new_string: "{strng} name" }] });
     expect(badUpdate.isError).toBe(true);
     expect(badUpdate.text).toContain("name {strng}");
@@ -293,7 +297,93 @@ describe("Core MCP", () => {
     const badInsert = await call("datatable_insert_rows", { project: "crm", table: "leads", rows: [{ email: "ok@x.io" }, { score: 3 }] });
     expect(badInsert.text).toContain("rows[1]");
     expect(((await call("datatable_query", { project: "crm", table: "leads", where: { email: "ok@x.io" } })).value as { total: number }).total).toBe(0);
+
+    const tooStrict = await call("datatable_update_columns", { project: "crm", table: "leads", columns: [{ column: "note", name: "memo" }, { column: "stage", required: true }] });
+    expect(tooStrict.isError).toBe(true);
+    expect(tooStrict.text).toContain("Nothing was changed");
+    expect(JSON.stringify((await call("datatable_get_schema", { project: "crm" })).value)).not.toContain("memo");
+    expect((await call("datatable_update_columns", { project: "crm", table: "leads", columns: [{ column: "stage", options: ["new"] }] })).text).toContain("1 row(s)");
+    expect((await call("datatable_update_columns", { project: "crm", table: "leads", columns: [{ column: "score", options: ["a"] }] })).text).toContain("only apply to select");
+    expect((await call("datatable_update_columns", { project: "crm", table: "leads", columns: [{ column: "nope", name: "x" }] })).text).toContain('"nope" not found');
+
+    const swapped = await call("datatable_update_columns", { project: "crm", table: "leads", columns: [{ column: "email", name: "mail" }, { column: "score", name: "email", type: "json" }, { column: "stage", options: ["new", "won", "lost"] }] });
+    expect(swapped.isError).toBe(false);
+    expect(swapped.value).toMatchObject({ table: "leads", updated: ["mail", "email", "stage"], columns: [{ name: "mail", type: "text", required: true }, { name: "email", type: "json" }, { name: "stage", type: "select", options: ["new", "won", "lost"] }, { name: "note", type: "text" }] });
+    const moved = ((await call("datatable_query", { project: "crm", table: "leads", where: { mail: "b@x.io" } })).value as { items: { data: Record<string, unknown> }[] }).items[0].data;
+    expect(moved).toMatchObject({ mail: "b@x.io", email: 9 });
+    expect(moved).not.toHaveProperty("score");
+
+    await call("datatable_update_rows", { project: "crm", table: "leads", rows: [{ id: first, data: { note: "5" } }] });
+    expect((await call("datatable_update_columns", { project: "crm", table: "leads", columns: [{ column: "note", type: "number" }] })).isError).toBe(false);
+    const numeric = ((await call("datatable_query", { project: "crm", table: "leads", where: { note: { $gt: 4 } } })).value as { items: { id: string; data: Record<string, unknown> }[] }).items;
+    expect(numeric.map((r) => [r.id, r.data.note])).toEqual([[first, 5]]);
+    await call("datatable_update_columns", { project: "crm", table: "leads", columns: [{ column: "note", type: "text" }] }).then((r) => expect(r.text).toContain("1 row(s)"));
+    await call("datatable_update_rows", { project: "crm", table: "leads", rows: [{ id: first, data: { note: null } }] });
+    await call("datatable_update_columns", { project: "crm", table: "leads", columns: [{ column: "note", type: "text" }] });
+
+    expect((await call("datatable_delete_columns", { project: "crm", table: "leads", columns: ["note"] })).isError).toBe(true);
+    expect((await call("datatable_delete_columns", { project: "crm", table: "leads", columns: ["note", "ghost"], confirm: true })).text).toContain("ghost");
+    const dropped = await call("datatable_delete_columns", { project: "crm", table: "leads", columns: ["note"], confirm: true });
+    expect(dropped.value).toMatchObject({ deleted: ["note"] });
+    expect((dropped.value as { columns: { name: string }[] }).columns.map((c) => c.name)).toEqual(["mail", "email", "stage"]);
+
+    await call("create_job", { name: "pick", code: `import agenthands from "@agenthands/runtime";\nconst res = await agenthands.datatable.query("crm", "leads", { ids: ["${first}"] });\nagenthands.output({ total: res.total, id: res.items[0]?.id });\n` });
+    expect(((await call("run_job", { job: "pick", wait: true })).value as { output: unknown }).output).toEqual({ total: 1, id: first });
+
+    expect((await call("datatable_rename_table", { project: "crm", table: "leads", name: "contacts" })).value).toEqual({ project: "crm", from: "leads", name: "contacts" });
+    expect((await call("datatable_delete_table", { project: "crm", table: "contacts" })).isError).toBe(true);
+    expect((await call("datatable_delete_table", { project: "crm", table: "contacts", confirm: true })).value).toEqual({ ok: true, project: "crm", deleted: "contacts" });
+    expect((await call("datatable_list_projects")).value).toEqual([expect.objectContaining({ name: "crm", tables: [] })]);
   }, 180_000);
+
+  test("api keys: list, change access by name, revoke, delete", async () => {
+    await call("datatable_create_project", { name: "billing" });
+    await call("kv_set", { entries: [{ key: "API_BASE", value: "https://x" }] });
+    await call("kv_set", { project: "crm", entries: [{ key: "TOKEN_URL", value: "https://t" }] });
+    await call("storage_create_space", { name: "exports" });
+    const created = (await (await authRequest(app, token, "POST", "/api/api-keys", { name: "Partner feed" })).json()) as { id: string; key: string };
+
+    const listed = (await call("api_key_list")).value as { name: string; status: string; access: unknown; key?: string }[];
+    const partner = listed.find((k) => k.name === "Partner feed");
+    expect(partner).toMatchObject({ status: "active", access: { datatables: [], kv: [], storage: [] } });
+    expect(JSON.stringify(listed)).not.toContain(created.key);
+
+    const missing = await call("api_key_update", { key: "Partner feed", storage: ["exports", "ghost"], kv: ["NOPE"] });
+    expect(missing.isError).toBe(true);
+    expect(missing.text).toContain("storage: ghost");
+    expect(missing.text).toContain("kv: NOPE");
+    expect((await call("api_key_update", { key: "Partner feed" })).isError).toBe(true);
+
+    const updated = await call("api_key_update", { key: "Partner feed", name: "Partner", datatables: ["billing"], kv: ["API_BASE", "crm/TOKEN_URL"], storage: "all" });
+    expect(updated.value).toMatchObject({ name: "Partner", access: { datatables: ["billing"], kv: ["crm/TOKEN_URL", "API_BASE"], storage: "all" } });
+    expect((await app.request("/api/v1/storage/exports", { headers: { Authorization: `Bearer ${created.key}` } })).status).toBe(200);
+    expect((await call("api_key_update", { key: created.id, storage: [] })).value).toMatchObject({ access: { datatables: ["billing"], storage: [] } });
+    expect((await app.request("/api/v1/storage/exports", { headers: { Authorization: `Bearer ${created.key}` } })).status).toBe(403);
+
+    expect((await call("api_key_revoke", { key: "Partner" })).isError).toBe(true);
+    expect((await call("api_key_revoke", { key: "Partner", confirm: true })).value).toMatchObject({ status: "revoked" });
+    expect((await app.request("/api/v1/storage", { headers: { Authorization: `Bearer ${created.key}` } })).status).toBe(401);
+    expect((await call("api_key_delete", { key: "Partner", confirm: true })).value).toEqual({ ok: true, deleted: "Partner" });
+    expect((await call("api_key_delete", { key: "Partner", confirm: true })).text).toContain("api_key_list");
+  });
+
+  test("api_key_create: command without confirm, key once with confirm", async () => {
+    const refused = await call("api_key_create", { name: "Shop site", storage: ["exports"], kv: ["API_BASE"] });
+    expect(refused.isError).toBe(true);
+    expect(refused.text).toContain("oahctl api_key_create 'Shop site' --kv API_BASE --storage exports --confirm");
+    expect(((await call("api_key_list")).value as { name: string }[]).map((k) => k.name)).not.toContain("Shop site");
+    expect((await call("api_key_create", { name: "Bad", storage: ["ghost"], confirm: true })).text).toContain("storage: ghost");
+
+    const made = await call("api_key_create", { name: "Shop site", storage: ["exports"], confirm: true });
+    const created = made.value as { key: string; baseUrl: string; access: unknown };
+    expect(created).toMatchObject({ access: { storage: ["exports"], datatables: [], kv: [] } });
+    expect(created.key).toMatch(/^[0-9a-f]{64}$/);
+    expect(created.baseUrl).toEndWith("/api/v1");
+    expect((await call("api_key_create", { name: "Shop site", confirm: true })).text).toContain("already exists");
+
+    expect((await app.request("/api/v1/storage", { headers: { Authorization: `Bearer ${created.key}` } })).status).toBe(200);
+    await call("api_key_delete", { key: "Shop site", confirm: true });
+  });
 
   test("deletes say ok and every tool sits in a named group", async () => {
     expect((await call("kv_set", { entries: [{ key: "TEMP_A", value: "1" }, { key: "TEMP_B", value: { n: 2 } }] })).value).toEqual({ project: "default", saved: ["TEMP_A", "TEMP_B"] });
@@ -356,10 +446,41 @@ describe("Core MCP", () => {
     expect(missing.text).toContain("not found");
   });
 
-  test("rotating the key invalidates the old one", async () => {
-    const rotated = (await (await authRequest(app, token, "POST", "/api/core-mcp/rotate")).json()) as { key: string };
-    expect(rotated.key).not.toBe(coreKey);
-    expect((await rpc("ping")).status).toBe(401);
-    expect((await rpc("ping", {}, rotated.key)).status).toBe(200);
+  test("setup codes need login, swap once for a connection key, and expire", async () => {
+    expect((await app.request("/api/core-mcp/setup-code", { method: "POST" })).status).toBe(401);
+    const newCode = async () => ((await (await authRequest(app, token, "POST", "/api/core-mcp/setup-code")).json()) as { code: string; expiresAt: number; ttlSeconds: number });
+    const setup = await newCode();
+    expect(setup.code).toMatch(/^ah_setup_[0-9a-f]{48}$/);
+    expect(setup.ttlSeconds).toBe(600);
+    expect((await rpc("ping", {}, setup.code)).status).toBe(401);
+    const exchange = (body: string, type = "application/x-www-form-urlencoded") => app.request("/mcp/core/exchange", { method: "POST", headers: { "Content-Type": type }, body });
+    const first = await exchange(`code=${setup.code}&client=mcp&name=${encodeURIComponent("Claude Code on box")}`);
+    expect(first.status).toBe(200);
+    expect(first.headers.get("cache-control")).toBe("no-store");
+    const connKey = await first.text();
+    expect(connKey).toMatch(/^ah_core_[0-9a-f]{64}$/);
+    expect(connKey).not.toBe(coreKey);
+    expect((await rpc("ping", {}, connKey)).status).toBe(200);
+    expect((await exchange(`code=${setup.code}`)).status).toBe(401);
+    const second = await exchange(JSON.stringify({ code: (await newCode()).code }), "application/json");
+    const otherKey = await second.text();
+    expect(otherKey).not.toBe(connKey);
+    expect((await exchange("code=ah_setup_nope")).status).toBe(401);
+    expect((await exchange(`code=${coreKey}`)).status).toBe(401);
+    const { createSetupCode, redeemSetupCode } = await import("../modules/core-mcp/core-mcp-setup-code.service.js");
+    expect(redeemSetupCode(createSetupCode(Date.now() - 601_000).code)).toBe(false);
+
+    expect((await app.request("/api/core-mcp/connections")).status).toBe(401);
+    const list = (await (await authRequest(app, token, "GET", "/api/core-mcp/connections")).json()) as { items: { id: string; name: string; client: string; keyPrefix: string; lastUsedAt: unknown }[] };
+    expect(list.items.length).toBe(3);
+    const mine = list.items.find((c) => c.name === "Claude Code on box");
+    expect(mine).toMatchObject({ client: "mcp", keyPrefix: connKey.slice(0, 16) });
+    expect(mine?.lastUsedAt).not.toBeNull();
+    expect(JSON.stringify(list)).not.toContain(connKey);
+    expect((await authRequest(app, token, "DELETE", `/api/core-mcp/connections/${mine?.id}`)).status).toBe(200);
+    expect((await rpc("ping", {}, connKey)).status).toBe(401);
+    expect((await rpc("ping", {}, otherKey)).status).toBe(200);
+    expect((await rpc("ping")).status).toBe(200);
+    expect((await authRequest(app, token, "DELETE", `/api/core-mcp/connections/${mine?.id}`)).status).toBe(404);
   });
 });

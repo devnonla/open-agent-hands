@@ -2,6 +2,7 @@ import { HttpException, NotFoundException } from "../../common/exceptions/http.e
 import { absoluteUrl, publicUrlInfo, requestOrigin } from "../../common/utils/public-url.js";
 import { TEXT_EDITS_SCHEMA, applyTextEdits } from "../../common/utils/text-edits.js";
 import { type McpServerHandler, type McpToolDescriptor, textResult } from "../../common/mcp/json-rpc.js";
+import * as apiKeys from "../api-keys/api-keys.service.js";
 import * as datatables from "../datatables/datatables.service.js";
 import type { OrderByItem, WhereFilter } from "../datatables/datatable-where.util.js";
 import { startClaimedRun } from "../jobs/jobs-runner.js";
@@ -11,7 +12,6 @@ import * as mcpServers from "../my-mcp-servers/my-mcp-servers.service.js";
 import * as secrets from "../secrets/secrets.service.js";
 import * as sites from "../sites/sites.service.js";
 import * as storage from "../storage/storage.service.js";
-import { buildJsonSchemaFromCode, paramAnnotationError, parseMetaFromCode } from "../tools/common/code-annotations.js";
 import * as toolFolders from "../tool-folders/tool-folders.service.js";
 import * as tools from "../tools/tools.service.js";
 import { CORE_MCP_INSTRUCTIONS, getGuide } from "./core-mcp-guide.js";
@@ -135,11 +135,11 @@ async function toolResult(tool: ToolRow) {
 }
 
 function spaceSummary(space: storage.SpaceSummary) {
-  return { name: space.name, description: space.description, public: space.isPublic, fileCount: space.fileCount, totalBytes: space.totalBytes };
+  return storage.spaceInfo(space);
 }
 
 function fileSummary(file: storage.PublicStorageFile) {
-  return { space: file.space, key: file.key, size: file.size, contentType: file.contentType, updatedAt: file.updatedAt, publicUrl: file.publicUrl };
+  return { space: file.space, ...storage.fileInfo(file) };
 }
 
 function capJson(value: unknown, max = MAX_RESULT_CHARS): { value: unknown; totalChars?: number } {
@@ -258,6 +258,71 @@ function schemaForAgent(schema: SchemaRow) {
   return { project: schema.project.name, tables: schema.tables.map((table) => ({ name: table.name, columns: table.columns.map((c) => ({ name: c.name, type: c.type, ...(c.options ? { options: c.options } : {}), ...(c.required ? { required: true } : {}) })) })) };
 }
 
+const COLUMN_TYPES_TEXT = "text, number, boolean, datetime, select (with options), json";
+const COLUMN_FIELDS = { type: { type: "string", description: `One of: ${COLUMN_TYPES_TEXT}` }, options: { type: "array", items: { type: "string" }, description: "Allowed values, select only" }, required: { type: "boolean" } };
+const NEW_COLUMNS = { type: "array", items: { type: "object", properties: { name: { type: "string" }, ...COLUMN_FIELDS }, required: ["name", "type"] }, description: "Columns, up to 100" };
+const COLUMN_CHANGES = { type: "array", items: { type: "object", properties: { column: { type: "string", description: "Current column name or id" }, name: { type: "string", description: "New name" }, ...COLUMN_FIELDS }, required: ["column"] }, description: "Changes, up to 100" };
+const TABLE_REF = { project: s("Project id or name"), table: s("Table id or name") };
+
+async function requireTable(args: Args) {
+  const found = await datatables.resolveProjectAndTable(str(args, "project"), str(args, "table"));
+  if (!found) throw new NotFoundException("Table not found. Use datatable_get_schema to see the tables.");
+  return found;
+}
+
+async function tableColumns(projectId: string, tableId: string) {
+  const schema = await datatables.getProjectSchema(projectId);
+  const table = schema.tables.find((t) => t.id === tableId);
+  return { project: schema.project.name, table: table?.name ?? "", columns: table ? schemaForAgent({ project: schema.project, tables: [table] }).tables[0].columns : [] };
+}
+
+async function withSchemaHint<T>(work: () => Promise<T>): Promise<T> {
+  try {
+    return await work();
+  } catch (err) {
+    if (err instanceof Error && /^columns\[|not found|would be named|more than once/i.test(err.message)) err.message += " Use datatable_get_schema to see the columns.";
+    throw err;
+  }
+}
+
+const SCOPE_INPUT = (what: string, example: string) => ({ type: ["array", "string"], items: { type: "string" }, description: `"all", or the ${what} it may use, e.g. ${example}. Replaces the current list; omit to keep it. [] removes access.` });
+
+function scopeArg(args: Args, key: apiKeys.ScopeName): apiKeys.ScopeRefs | undefined {
+  const value = args[key];
+  if (value === undefined) return undefined;
+  if (value === "all" || (Array.isArray(value) && value.length === 1 && value[0] === "all")) return "all";
+  if (!Array.isArray(value) || value.some((v) => typeof v !== "string")) throw new Error(`"${key}" must be "all" or an array of names`);
+  return value as string[];
+}
+
+async function findApiKey(ref: string) {
+  const key = await apiKeys.resolveApiKey(ref);
+  if (!key) throw new NotFoundException(`API key "${ref}" not found. Use api_key_list to see the keys.`);
+  return key;
+}
+
+function shellQuote(value: string): string {
+  return /^[A-Za-z0-9_./:@-]+$/.test(value) ? value : `'${value.replaceAll("'", "'\\''")}'`;
+}
+
+function cliCommand(tool: string, positional: string[], flags: Record<string, unknown>): string {
+  const parts = ["oahctl", tool, ...positional.map(shellQuote)];
+  for (const [flag, value] of Object.entries(flags)) {
+    if (value === undefined) continue;
+    if (value === true) parts.push(`--${flag.replaceAll("_", "-")}`);
+    else if (Array.isArray(value)) {
+      if (value.length === 0) parts.push(`--${flag.replaceAll("_", "-")}`, "'[]'");
+      for (const item of value) parts.push(`--${flag.replaceAll("_", "-")}`, shellQuote(String(item)));
+    } else parts.push(`--${flag.replaceAll("_", "-")}`, shellQuote(String(value)));
+  }
+  return parts.join(" ");
+}
+
+async function apiKeyForAgent(id: string) {
+  const detail = await apiKeys.getApiKey(id);
+  return { id: detail.id, name: detail.name, keyPrefix: detail.keyPrefix, status: detail.revokedAt ? "revoked" : "active", lastUsedAt: detail.lastUsedAt, createdAt: detail.createdAt, access: apiKeys.scopeRefsOf(detail) };
+}
+
 const MAX_BATCH = 100;
 
 function batch(args: Args, key: string, example: string, legacy: string[] = [], max = MAX_BATCH): unknown[] {
@@ -290,23 +355,6 @@ function storageKeys(args: Args, example: string): string[] {
   const dupes = [...new Set(keys.filter((k, i) => keys.indexOf(k) !== i))];
   if (dupes.length) throw new Error(`"keys" lists ${dupes.join(", ")} more than once`);
   return keys;
-}
-
-type NewColumn = { name: string; type: string; options?: string[]; required: boolean };
-
-function checkColumns(raw: unknown[], existing: Set<string>, nothingDone: string): NewColumn[] {
-  return raw.map((item, i) => {
-    const column = (item ?? {}) as { name?: unknown; type?: unknown; options?: unknown; required?: unknown };
-    try {
-      const name = datatables.assertColumnName(typeof column.name === "string" ? column.name : "");
-      const type = datatables.assertColumnType(typeof column.type === "string" ? column.type : "");
-      if (existing.has(name)) throw new Error(`column "${name}" is listed twice or already exists`);
-      existing.add(name);
-      return { name, type, options: Array.isArray(column.options) ? column.options.filter((o): o is string => typeof o === "string") : undefined, required: column.required === true };
-    } catch (err) {
-      throw new Error(`columns[${i}]: ${err instanceof Error ? err.message : String(err)}. ${nothingDone}`);
-    }
-  });
 }
 
 function missingError(kind: string, missing: string[], hint: string): Error {
@@ -370,14 +418,9 @@ const CORE_TOOLS: CoreTool[] = [
     description: "Create a tool from code. Name, description and parameters come from the @name/@description/@param header. See get_guide topic=tools.",
     inputSchema: input({ code: s("Full TypeScript module with annotation header and export default async function main(input)"), folder_id: s("Optional tool folder id or name"), icon: s("Optional inline SVG icon shown in the UI (e.g. a Lucide icon, 24x24 viewBox, stroke=\"currentColor\"). Plain SVG only, max 8000 chars. Without it the UI shows a default icon.") }, ["code"]),
     run: async (args) => {
-      const code = str(args, "code");
-      const meta = parseMetaFromCode(code);
-      if (!meta.label || !meta.name) throw new Error("Code must start with // @name <Label>");
-      if (!meta.description) throw new Error("Code must include // @description <text>");
-      const typeError = paramAnnotationError(code);
-      if (typeError) throw new Error(typeError);
-      const created = await tools.createTool({ name: meta.name, label: meta.label, description: meta.description, parameters: buildJsonSchemaFromCode(code), codeContent: code, icon: optStr(args, "icon"), folderId: optStr(args, "folder_id") ? (await findFolder(str(args, "folder_id"))).id : null });
-      return toolResult(await tools.updateTool(created.id as string, { codeContent: code }));
+      const folderId = optStr(args, "folder_id") ? (await findFolder(str(args, "folder_id"))).id : null;
+      const created = await tools.createTool({ codeContent: str(args, "code"), icon: optStr(args, "icon"), folderId });
+      return toolResult((await tools.getTool(created.id as string))!);
     },
   },
   {
@@ -417,10 +460,7 @@ const CORE_TOOLS: CoreTool[] = [
         return ((await toolFolders.listToolFolders({})).items as { id: string; name: string; description: string | null; toolIds: string[] }[]).map(({ id, name, description, toolIds }) => ({ id, name, description, tools: toolIds.map((toolId) => toolNames.get(toolId) ?? toolId) }));
       }
       if (action === "create") {
-        const name = str(args, "name");
-        const existing = await toolFolders.listToolFolders({});
-        if ((existing.items as { name: string }[]).some((f) => f.name.toLowerCase() === name.toLowerCase())) throw new Error(`Tool folder "${name}" already exists`);
-        const { id, description } = await toolFolders.createToolFolder({ name, description: optStr(args, "description") });
+        const { id, name, description } = await toolFolders.createToolFolder({ name: str(args, "name"), description: optStr(args, "description") });
         return { id, name, description };
       }
       if (action === "update") {
@@ -693,46 +733,72 @@ const CORE_TOOLS: CoreTool[] = [
   },
   {
     name: "datatable_create_table",
-    description: "Create a table, optionally with columns. Column types: text, number, boolean, datetime, select, json. Columns are checked first; a bad column creates nothing.",
-    inputSchema: input(
-      {
-        project: s("Project id or name"),
-        name: s("Table name"),
-        columns: {
-          type: "array",
-          items: { type: "object", properties: { name: { type: "string" }, type: { type: "string" }, options: { type: "array", items: { type: "string" } }, required: { type: "boolean" } }, required: ["name", "type"] },
-        },
-      },
-      ["project", "name"],
-    ),
+    description: `Create a table, optionally with columns. Column types: ${COLUMN_TYPES_TEXT}. Columns are checked first; a bad column creates nothing.`,
+    inputSchema: input({ project: s("Project id or name"), name: s("Table name"), columns: NEW_COLUMNS }, ["project", "name"]),
     run: async (args) => {
       const project = await datatables.resolveProject(str(args, "project"));
       if (!project) throw new NotFoundException("Project not found");
-      if (args.columns !== undefined && !Array.isArray(args.columns)) throw new Error('"columns" must be an array, e.g. [{ "name": "email", "type": "text" }]');
-      const columns = checkColumns((args.columns as unknown[] | undefined) ?? [], new Set(), "The table was not created.");
-      const table = await datatables.createTable(project.id, { name: str(args, "name") });
-      for (const column of columns) await datatables.createColumn(table.id as string, column);
+      await datatables.createTable(project.id, { name: str(args, "name"), columns: args.columns as unknown[] | undefined });
       return schemaForAgent((await datatables.getProjectSchemaByRef(project.id)) as SchemaRow);
     },
   },
   {
     name: "datatable_add_columns",
-    description: "Add one or more columns to a table. Types: text, number, boolean, datetime, select (with options), json. All columns are checked before any is added. Returns the table's columns.",
-    inputSchema: input({ project: s("Project id or name"), table: s("Table id or name"), columns: { type: "array", items: { type: "object", properties: { name: { type: "string" }, type: { type: "string" }, options: { type: "array", items: { type: "string" } }, required: { type: "boolean" } }, required: ["name", "type"] }, description: "Columns to add, up to 100" } }, ["project", "table", "columns"]),
+    description: `Add one or more columns to a table. Types: ${COLUMN_TYPES_TEXT}. All columns are checked before any is added. Returns the table's columns.`,
+    inputSchema: input({ ...TABLE_REF, columns: NEW_COLUMNS }, ["project", "table", "columns"]),
     run: async (args) => {
-      const found = await datatables.resolveProjectAndTable(str(args, "project"), str(args, "table"));
-      if (!found) throw new NotFoundException("Table not found. Use datatable_get_schema to see the tables.");
-      const existing = new Set(((await datatables.getProjectSchemaByRef(found.project.id)) as SchemaRow).tables.find((t) => t.name === found.table.name)?.columns.map((c) => c.name) ?? []);
-      const columns = checkColumns(batch(args, "columns", '[{ "name": "status", "type": "select", "options": ["new", "won"] }]', ["name", "type"]), existing, "No columns were added.");
-      for (const column of columns) await datatables.createColumn(found.table.id, column);
-      const schema = schemaForAgent((await datatables.getProjectSchemaByRef(found.project.id)) as SchemaRow);
-      return { project: schema.project, table: found.table.name, added: columns.map((c) => c.name), columns: schema.tables.find((t) => t.name === found.table.name)?.columns ?? [] };
+      const found = await requireTable(args);
+      const added = await datatables.createColumns(found.table.id, batch(args, "columns", '[{ "name": "status", "type": "select", "options": ["new", "won"] }]', ["name", "type"]));
+      return { ...(await tableColumns(found.project.id, found.table.id)), added: added.map((c) => c.name) };
+    },
+  },
+  {
+    name: "datatable_update_columns",
+    description:
+      "Change one or more columns: rename (row values move with it), change type, options or required. columns [{ column, name?, type?, options?, required? }]. Values that fit the new type are stored as it (a numeric string becomes a number); if any row would not fit the new type, options or required, nothing changes and the error says how many rows; fix them with datatable_update_rows first. All changes apply together. Returns the table's columns.",
+    inputSchema: input({ ...TABLE_REF, columns: COLUMN_CHANGES }, ["project", "table", "columns"]),
+    run: async (args) => {
+      const found = await requireTable(args);
+      const updated = await withSchemaHint(() => datatables.updateColumns(found.table.id, batch(args, "columns", '[{ "column": "status", "options": ["new", "won", "lost"] }]')));
+      return { ...(await tableColumns(found.project.id, found.table.id)), updated: updated.map((c) => c.name) };
+    },
+  },
+  {
+    name: "datatable_delete_columns",
+    description: "Delete one or more columns and their values in every row. Cannot be undone. Requires confirm=true. If any column is missing, nothing is deleted.",
+    inputSchema: input({ ...TABLE_REF, columns: { type: "array", items: { type: "string" }, description: "Column names or ids, up to 100" }, confirm: { type: "boolean", description: "Must be true" } }, ["project", "table", "columns", "confirm"]),
+    run: async (args) => {
+      if (args.confirm !== true) throw new Error("Set confirm=true to delete these columns; their values in every row are removed");
+      const found = await requireTable(args);
+      const deleted = await withSchemaHint(() => datatables.deleteColumns(found.table.id, batchNames(args, "columns", '["old_note"]')));
+      return { ...(await tableColumns(found.project.id, found.table.id)), deleted };
+    },
+  },
+  {
+    name: "datatable_rename_table",
+    description: "Rename a table. Code that uses the old name stops finding it.",
+    inputSchema: input({ ...TABLE_REF, name: s("New table name") }, ["project", "table", "name"]),
+    run: async (args) => {
+      const found = await requireTable(args);
+      const table = await datatables.updateTable(found.table.id, { name: str(args, "name") });
+      return { project: found.project.name, from: found.table.name, name: table.name };
+    },
+  },
+  {
+    name: "datatable_delete_table",
+    description: "Delete a table with all its columns and rows. Cannot be undone. Requires confirm=true.",
+    inputSchema: input({ ...TABLE_REF, confirm: { type: "boolean", description: "Must be true" } }, ["project", "table", "confirm"]),
+    run: async (args) => {
+      if (args.confirm !== true) throw new Error("Set confirm=true to delete the table and all its rows");
+      const found = await requireTable(args);
+      await datatables.deleteTable(found.table.id);
+      return { ok: true, project: found.project.name, deleted: found.table.name };
     },
   },
   {
     name: "datatable_query",
     description: "Query rows as { id, data }. Default limit 50, max 500. where: {col: value | {$op: value}} (array = OR). Ops: $eq $neq $gt $gte $lt $lte $in $nin $contains $exists.",
-    inputSchema: input({ project: s("Project id or name"), table: s("Table id or name"), where: { type: ["object", "array"] }, order_by: { type: "array", items: { type: "object" } }, limit: { type: "number" }, offset: { type: "number" } }, ["project", "table"]),
+    inputSchema: input({ ...TABLE_REF, where: { type: ["object", "array"] }, order_by: { type: "array", items: { type: "object" } }, limit: { type: "number" }, offset: { type: "number" } }, ["project", "table"]),
     run: async (args) => {
       const result = (await datatables.queryRowsByName(str(args, "project"), str(args, "table"), {
         where: args.where as WhereFilter | undefined,
@@ -746,7 +812,7 @@ const CORE_TOOLS: CoreTool[] = [
   {
     name: "datatable_insert_rows",
     description: "Insert up to 200 rows (objects keyed by column name). Returns the new row ids in order.",
-    inputSchema: input({ project: s("Project id or name"), table: s("Table id or name"), rows: { type: "array", items: { type: "object" } } }, ["project", "table", "rows"]),
+    inputSchema: input({ ...TABLE_REF, rows: { type: "array", items: { type: "object" } } }, ["project", "table", "rows"]),
     run: async (args) => {
       const inserted = (await datatables.insertRowsByName(str(args, "project"), str(args, "table"), Array.isArray(args.rows) ? (args.rows as Record<string, unknown>[]) : [])) as { id: string }[];
       return { inserted: inserted.length, ids: inserted.map((row) => row.id) };
@@ -755,11 +821,10 @@ const CORE_TOOLS: CoreTool[] = [
   {
     name: "datatable_update_rows",
     description: "Update fields of one or more rows: rows [{ id, data }], up to 200. Only the fields in data change. Every row is checked before any is written, so one bad row changes nothing.",
-    inputSchema: input({ project: s("Project id or name"), table: s("Table id or name"), rows: { type: "array", items: { type: "object", properties: { id: { type: "string", description: "Row id from datatable_query" }, data: { type: "object" } }, required: ["id", "data"] }, description: "Up to 200 updates" } }, ["project", "table", "rows"]),
+    inputSchema: input({ ...TABLE_REF, rows: { type: "array", items: { type: "object", properties: { id: { type: "string", description: "Row id from datatable_query" }, data: { type: "object" } }, required: ["id", "data"] }, description: "Up to 200 updates" } }, ["project", "table", "rows"]),
     run: async (args) => {
       const rows = batch(args, "rows", '[{ "id": "<row id>", "data": { "score": 7 } }]', ["row_id", "data"], 200) as { id: string; data: Record<string, unknown> }[];
-      const found = await datatables.resolveProjectAndTable(str(args, "project"), str(args, "table"));
-      if (!found) throw new NotFoundException("Table not found. Use datatable_get_schema to see the tables.");
+      const found = await requireTable(args);
       const updated = (await datatables.bulkUpdateRows(found.table.id, rows)) as { id: string }[];
       return { updated: updated.length, ids: updated.map((row) => row.id) };
     },
@@ -767,7 +832,7 @@ const CORE_TOOLS: CoreTool[] = [
   {
     name: "datatable_delete_rows",
     description: "Delete rows by id.",
-    inputSchema: input({ project: s("Project id or name"), table: s("Table id or name"), row_ids: { type: "array", items: { type: "string" } } }, ["project", "table", "row_ids"]),
+    inputSchema: input({ ...TABLE_REF, row_ids: { type: "array", items: { type: "string" } } }, ["project", "table", "row_ids"]),
     run: async (args) => datatables.deleteRowsByName(str(args, "project"), str(args, "table"), strList(args, "row_ids")),
   },
 
@@ -900,6 +965,66 @@ const CORE_TOOLS: CoreTool[] = [
       if (missing.length) throw missingError(`Files in "${space.name}"`, missing, "Use storage_list_files to see the keys.");
       for (const file of found) await storage.deleteFile(file!);
       return { ok: true, space: space.name, deleted: found.map((f) => f!.key) };
+    },
+  },
+
+  {
+    name: "api_key_list",
+    description: "List API keys for the HTTP API (/api/v1) with what each can reach: access.datatables (project names), access.kv (KEY, or project/KEY outside the default project) and access.storage (space names), each \"all\" or a list. Never returns key values; api_key_create shows a new key once.",
+    inputSchema: input({}),
+    run: async () => Promise.all((await apiKeys.listApiKeys()).items.map((key) => apiKeyForAgent(key.id))),
+  },
+  {
+    name: "api_key_create",
+    description:
+      "Create an API key for the HTTP API, e.g. so another site or service can read a datatable or upload files. The result holds the key value ONCE; it cannot be read again. Ask the user first: if they agree the key may appear in this chat, call with confirm=true and hand them the key. If not, call without confirm: the error gives the exact oahctl command for them to run in their own terminal, so only they see the key. Each scope is \"all\" or a list of names, as in api_key_update; scopes you leave out get no access.",
+    inputSchema: input({ name: s("Key name, unique, e.g. Shop website"), datatables: SCOPE_INPUT("datatable projects", '["crm"]'), kv: SCOPE_INPUT("KV keys", '["BASE_URL"]'), storage: SCOPE_INPUT("storage spaces", '["reports"]'), confirm: { type: "boolean", description: "true only after the user agreed that the key may be shown in this chat" } }, ["name"]),
+    run: async (args, request) => {
+      const name = str(args, "name");
+      const refs = { datatables: scopeArg(args, "datatables"), kv: scopeArg(args, "kv"), storage: scopeArg(args, "storage") };
+      const body = await apiKeys.scopeBodyFromRefs(Object.fromEntries(Object.entries(refs).filter(([, v]) => v !== undefined)));
+      if (args.confirm !== true) {
+        const command = cliCommand("api_key_create", [name], { ...refs, confirm: true });
+        throw new Error(`Not created: the key would appear in this chat. If the user agrees, call again with confirm=true. Otherwise ask them to run this in their own terminal, where only they see the key:\n${command}`);
+      }
+      const created = await apiKeys.createApiKey({ ...body, name });
+      return { ...(await apiKeyForAgent(created.id)), key: created.key, baseUrl: `${linkBase(request)}/api/v1`, note: "The key is shown only now. Give it to the user or the other service as Authorization: Bearer <key>; never write it into code." };
+    },
+  },
+  {
+    name: "api_key_update",
+    description: "Rename an API key or change what it can reach. Each of datatables, kv and storage is \"all\" (including ones created later) or a list of names that REPLACES the current list; omit one to keep it. Every name is checked first; if one is missing nothing changes. Widening access exposes data outside this machine, so only do it when the user asked.",
+    inputSchema: input({ key: s("API key name or id"), name: s("New name"), datatables: SCOPE_INPUT("datatable projects", '["crm"]'), kv: SCOPE_INPUT("KV keys", '["BASE_URL", "crm/TOKEN_URL"]'), storage: SCOPE_INPUT("storage spaces", '["reports"]') }, ["key"]),
+    run: async (args) => {
+      const key = await findApiKey(str(args, "key"));
+      const refs = { datatables: scopeArg(args, "datatables"), kv: scopeArg(args, "kv"), storage: scopeArg(args, "storage") };
+      const name = optStr(args, "name");
+      if (name === undefined && Object.values(refs).every((v) => v === undefined)) throw new Error("Pass name, datatables, kv and/or storage to update");
+      const body = await apiKeys.scopeBodyFromRefs(Object.fromEntries(Object.entries(refs).filter(([, v]) => v !== undefined)));
+      await apiKeys.updateApiKey(key.id, { ...body, ...(name !== undefined ? { name } : {}) });
+      return apiKeyForAgent(key.id);
+    },
+  },
+  {
+    name: "api_key_revoke",
+    description: "Revoke an API key: every request with it fails from now on, but it stays listed as revoked. Cannot be undone. Requires confirm=true.",
+    inputSchema: input({ key: s("API key name or id"), confirm: { type: "boolean", description: "Must be true" } }, ["key", "confirm"]),
+    run: async (args) => {
+      if (args.confirm !== true) throw new Error("Set confirm=true to revoke the key; scripts using it stop working at once");
+      const key = await findApiKey(str(args, "key"));
+      await apiKeys.revokeApiKey(key.id);
+      return apiKeyForAgent(key.id);
+    },
+  },
+  {
+    name: "api_key_delete",
+    description: "Delete an API key. Scripts using it stop working at once. Cannot be undone. Requires confirm=true.",
+    inputSchema: input({ key: s("API key name or id"), confirm: { type: "boolean", description: "Must be true" } }, ["key", "confirm"]),
+    run: async (args) => {
+      if (args.confirm !== true) throw new Error("Set confirm=true to delete the key; scripts using it stop working at once");
+      const key = await findApiKey(str(args, "key"));
+      await apiKeys.deleteApiKey(key.id);
+      return { ok: true, deleted: key.name };
     },
   },
 

@@ -1,11 +1,13 @@
-import { Card, Skeleton, Tree, type TreeNode } from "devnonla-ui";
+import { Card, Tree, type TreeNode } from "devnonla-ui";
 import { Folder, Wrench } from "lucide-react";
 import { ConnectAgentPanel } from "src/components/ConnectAgentPanel";
 import { McpLogo } from "src/modules/my-mcp-servers/components/McpLogo";
+import { mcpKeyCommand } from "../common/snippets";
 import type { ConnectInfo, CoreToolGroup } from "../common/useConnectInfo";
-import { CopyValue, RESPONSIVE_ROW } from "./CopyValue";
-import { KeyLabel } from "./KeyLabel";
-import { KeyValue } from "./KeyValue";
+import type { ConnectionsState } from "../common/useConnections";
+import { useSetupCode } from "../common/useSetupCode";
+import { ConnectionsCard } from "./ConnectionsCard";
+import { Step } from "./Step";
 
 function toolTree(groups: CoreToolGroup[], toolCount: number): TreeNode[] {
   return [
@@ -41,23 +43,27 @@ function groupNodes(groups: CoreToolGroup[]): TreeNode[] {
   }));
 }
 
-export function McpTab({ info }: { info: ConnectInfo }) {
-  const { server, key, groups, toolCount, error, setKey } = info;
-  const pending = error ? <span className="text-xs text-destructive">{error}</span> : <Skeleton.Input active />;
+export function McpTab({ info, connections }: { info: ConnectInfo; connections: ConnectionsState }) {
+  const { server, groups, toolCount } = info;
   const endpoint = `${server}/mcp/core`;
+  const takeCode = useSetupCode();
+  const freshKeyCommand = async () => {
+    const code = await takeCode();
+    return code ? mcpKeyCommand(server, code, "MCP client") : null;
+  };
 
   return (
     <>
-      <ConnectAgentPanel via="mcp" showDetails={false} title="Connect over MCP" description="For clients that can't run shell commands. Some clients must restart before they see new tools." />
+      <ConnectAgentPanel via="mcp" showDetails={false} title="Connect over MCP" description="Paste it into your agent. It adds itself as an MCP server." />
 
-      <Card title="MCP">
-        <Card.Item label="Endpoint" description="Streamable HTTP." align="center" className={RESPONSIVE_ROW}>
-          <CopyValue shown={endpoint} value={endpoint} label="Copy endpoint" toast="Endpoint copied" />
-        </Card.Item>
-        <Card.Item label={<KeyLabel />} description="Sent as Authorization: Bearer <key>." align="center" className={RESPONSIVE_ROW}>
-          {key ? <KeyValue apiKey={key} onRotated={setKey} /> : pending}
-        </Card.Item>
+      <Card title="Or set it up yourself">
+        <div className="divide-y divide-border">
+          <Step n={1} title="Endpoint" hint="Add it to your client as a Streamable HTTP server." command={endpoint} value={endpoint} toast="Endpoint copied" />
+          <Step n={2} title="Key" hint="Run this in a terminal. It prints a key for one client; send it as Authorization: Bearer <key>." command={mcpKeyCommand(server, "ah_setup_…", "MCP client")} value={freshKeyCommand} toast="Key command copied" />
+        </div>
       </Card>
+
+      <ConnectionsCard connections={connections} clients={["mcp", "other"]} />
 
       {groups.length > 0 ? (
         <Card title={`Tools (${toolCount})`} caption="The same tools are oahctl commands.">

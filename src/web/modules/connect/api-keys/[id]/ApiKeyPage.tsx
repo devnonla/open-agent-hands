@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { apiClient } from "src/common/api";
 import { usePublicUrl } from "src/common/hooks/usePublicUrl";
-import type { ApiKeyDetail, DatatableProject, KvProject, KvStoreEntry } from "src/common/types";
+import type { ApiKeyDetail } from "src/common/types";
 import { formatDateTime, relativeTime } from "src/common/utils/date";
 import { ContentBreadcrumb, ContentHeader } from "src/components/ContentBreadcrumb";
 import { FeatureIcon } from "src/components/FeatureIcon";
@@ -12,11 +12,10 @@ import RenderIf from "src/components/RenderIf";
 import { WindowHeaderBackButton } from "src/components/WindowHeaderBackButton";
 import { copyText } from "src/modules/my-mcp-servers/common/copy";
 import { apiKeyPrompt, hasApiKeyAccess, scopeNames } from "../../common/apiKeyPrompt";
+import { type ApiKeyScopeOptions, EMPTY_SCOPE_OPTIONS, loadApiKeyScopeOptions } from "../../common/apiKeyScopeOptions";
 import { ApiKeyFormDialog } from "../ApiKeyFormDialog";
 
 const LIST_PATH = "/connect/api";
-
-type PickerData = { datatableProjects: DatatableProject[]; kvEntries: KvStoreEntry[]; kvProjectNames: Record<string, string> };
 
 function useOneTimeSecret(): string | null {
   const location = useLocation();
@@ -37,7 +36,7 @@ function AccessCard({ title, all, allLabel, count, children }: { title: string; 
 function KeyDetail({ apiKey, secret, onChanged }: { apiKey: ApiKeyDetail; secret: string | null; onChanged: () => void }) {
   const navigate = useNavigate();
   const publicUrl = usePublicUrl();
-  const [picker, setPicker] = useState<PickerData | null>(null);
+  const [picker, setPicker] = useState<ApiKeyScopeOptions | null>(null);
   const [opening, setOpening] = useState(false);
   const base = `${publicUrl?.effective || window.location.origin}/api/v1`;
   const usable = hasApiKeyAccess(apiKey);
@@ -46,10 +45,9 @@ function KeyDetail({ apiKey, secret, onChanged }: { apiKey: ApiKeyDetail; secret
   const openEdit = async () => {
     setOpening(true);
     try {
-      const [projects, kv, kvProjects] = await Promise.all([apiClient.get<DatatableProject[]>("/api/datatables/projects"), apiClient.get<{ items: KvStoreEntry[] }>("/api/kvstore", { sorts: "key" }), apiClient.get<{ items: KvProject[] }>("/api/kvstore/projects")]);
-      setPicker({ datatableProjects: projects, kvEntries: kv.items, kvProjectNames: Object.fromEntries(kvProjects.items.map((p) => [p.id, p.name === "default" ? "Default" : p.name])) });
+      setPicker(await loadApiKeyScopeOptions());
     } catch {
-      message.error("Failed to load datatables and KV keys");
+      message.error("Failed to load datatables, KV keys and storage spaces");
     } finally {
       setOpening(false);
     }
@@ -137,6 +135,16 @@ function KeyDetail({ apiKey, secret, onChanged }: { apiKey: ApiKeyDetail; secret
             ))}
           </AccessCard>
 
+          <AccessCard title="Storage" all={apiKey.storageUnrestricted} allLabel="Every space, and it can create new ones" count={apiKey.storageSpaces.length}>
+            {apiKey.storageSpaces.map((space) => (
+              <Card.Item key={space.id} label={space.name} align="center">
+                <Link to={`/storage/${encodeURIComponent(space.name)}`} className="text-xs text-muted-foreground hover:text-foreground">
+                  Open
+                </Link>
+              </Card.Item>
+            ))}
+          </AccessCard>
+
           <Card title="Activity">
             <Card.Item label="Last used" align="center">
               <span className="text-muted-foreground">{apiKey.lastUsedAt ? relativeTime(apiKey.lastUsedAt) : "Never"}</span>
@@ -161,9 +169,7 @@ function KeyDetail({ apiKey, secret, onChanged }: { apiKey: ApiKeyDetail; secret
       <RenderIf condition={!!picker}>
         <ApiKeyFormDialog
           edit={apiKey}
-          datatableProjects={picker?.datatableProjects ?? []}
-          kvEntries={picker?.kvEntries ?? []}
-          kvProjectNames={picker?.kvProjectNames}
+          options={picker ?? EMPTY_SCOPE_OPTIONS}
           onClose={() => setPicker(null)}
           onCreated={() => setPicker(null)}
           onUpdated={() => {

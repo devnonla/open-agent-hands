@@ -6,7 +6,7 @@ import { PUBLIC_URL_SETTING_KEY, normalizePublicUrl, setConfiguredPublicUrl } fr
 import { getConfiguredTimezone } from "../../common/utils/cronHelper.js";
 import { recalculateAllJobSchedules } from "../jobs/jobs.service.js";
 
-const HIDDEN_SETTINGS_KEYS = new Set(["jwt_secret", "secret_encryption_key", "core_mcp_key"]);
+const HIDDEN_SETTINGS_KEYS = new Set(["jwt_secret", "secret_encryption_key"]);
 
 /** Load only the requested setting keys. Never returns jwt_secret / secret_encryption_key. */
 export async function loadSettingsByKeys(keys: string[]): Promise<Record<string, string>> {

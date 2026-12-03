@@ -415,3 +415,34 @@ export function takeDownloadLink(token: string): DownloadLink | null {
 export function peekDownloadLink(token: string): DownloadLink | null {
   return downloadLinks.peek(token);
 }
+
+export function spaceInfo(space: SpaceSummary) {
+  return { name: space.name, description: space.description, public: space.isPublic, fileCount: space.fileCount, totalBytes: space.totalBytes };
+}
+
+export function fileInfo(file: Pick<PublicStorageFile, "key" | "size" | "contentType" | "updatedAt" | "publicUrl">) {
+  return { key: file.key, size: file.size, contentType: file.contentType, updatedAt: file.updatedAt, publicUrl: file.publicUrl };
+}
+
+export function uploadContentType(header: string | null | undefined): string | null {
+  return header && header !== "application/octet-stream" ? header : null;
+}
+
+export function contentDisposition(kind: "inline" | "attachment", key: string): string {
+  const name = key.split("/").pop() || "file";
+  const ascii = name.replace(/[^\x20-\x7e]/g, "_").replace(/["\\]/g, "_");
+  return `${kind}; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(name)}`;
+}
+
+export function downloadResponse(file: StorageFile, extra: Record<string, string> = {}): Response {
+  return new Response(fileBlob(file), {
+    headers: {
+      "Content-Type": file.contentType,
+      "Content-Disposition": contentDisposition("attachment", file.key),
+      "Content-Length": String(file.size),
+      "Cache-Control": "no-store",
+      "X-Content-Type-Options": "nosniff",
+      ...extra,
+    },
+  });
+}

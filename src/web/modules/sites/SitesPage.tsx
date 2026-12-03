@@ -14,6 +14,8 @@ import { SITE_VISIBILITY_META, SiteCard, type SiteVisibility, siteVisibility } f
 
 type VisibilityFilter = "all" | SiteVisibility;
 
+const SITE_GRID = "grid grid-cols-1 gap-x-4 gap-y-5 @min-[480px]:grid-cols-2 @min-[760px]:grid-cols-3";
+
 const FILTERS: { label: string; value: VisibilityFilter }[] = [
   { label: "All", value: "all" },
   { label: "Public", value: "public" },
@@ -94,7 +96,7 @@ export default function SitesPage() {
       >
         <RenderIf condition={loading && items.length === 0}>
           <div className="@container">
-            <div className="grid grid-cols-1 gap-x-4 gap-y-5 @min-[480px]:grid-cols-2 @min-[700px]:grid-cols-3 @min-[960px]:grid-cols-4 @min-[1200px]:grid-cols-5">
+            <div className={SITE_GRID}>
               {["a", "b"].map((key) => (
                 <Card key={key}>
                   <Skeleton.Input className="mx-2 mt-2 aspect-16/10 h-auto w-auto rounded-lg" />
@@ -106,7 +108,7 @@ export default function SitesPage() {
         </RenderIf>
         <RenderIf condition={filtered.length > 0}>
           <div className="@container">
-            <div className="grid grid-cols-1 gap-x-4 gap-y-5 @min-[480px]:grid-cols-2 @min-[700px]:grid-cols-3 @min-[960px]:grid-cols-4 @min-[1200px]:grid-cols-5">
+            <div className={SITE_GRID}>
               {filtered.map((site) => (
                 <SiteCard key={site.id} site={site} onOpen={() => navigate(`/sites/${site.id}`)} />
               ))}

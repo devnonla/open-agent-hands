@@ -295,7 +295,22 @@ export const apiKeys = sqliteTable("api_keys", {
   revokedAt: tsCol("revoked_at"),
   datatablesUnrestricted: boolCol("datatables_unrestricted").notNull().default(false),
   kvUnrestricted: boolCol("kv_unrestricted").notNull().default(false),
+  storageUnrestricted: boolCol("storage_unrestricted").notNull().default(false),
 });
+
+export const coreMcpConnections = sqliteTable("core_mcp_connections", {
+  id: text("id")
+    .primaryKey()
+    .$defaultFn(() => crypto.randomUUID()),
+  name: text("name").notNull(),
+  client: text("client").notNull().default("other"),
+  keyPrefix: text("key_prefix").notNull(),
+  keyHash: text("key_hash").notNull().unique(),
+  createdAt: tsCol("created_at").notNull().default(sqlNow),
+  lastUsedAt: tsCol("last_used_at"),
+});
+
+export type CoreMcpConnection = typeof coreMcpConnections.$inferSelect;
 
 export type ApiKey = typeof apiKeys.$inferSelect;
 export type NewApiKey = typeof apiKeys.$inferInsert;
@@ -329,6 +344,21 @@ export const apiKeyKvEntries = sqliteTable(
 );
 
 export type ApiKeyKvEntry = typeof apiKeyKvEntries.$inferSelect;
+
+export const apiKeyStorageSpaces = sqliteTable(
+  "api_key_storage_spaces",
+  {
+    apiKeyId: text("api_key_id")
+      .notNull()
+      .references(() => apiKeys.id, { onDelete: "cascade" }),
+    spaceId: text("space_id")
+      .notNull()
+      .references(() => storageSpaces.id, { onDelete: "cascade" }),
+  },
+  (t) => [primaryKey({ columns: [t.apiKeyId, t.spaceId] })],
+);
+
+export type ApiKeyStorageSpace = typeof apiKeyStorageSpaces.$inferSelect;
 
 // ─── Hosted MCP servers ──────────────────
 

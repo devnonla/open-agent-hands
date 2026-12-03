@@ -2,6 +2,7 @@ import { BadRequestException } from "../../common/exceptions/http.exception.js";
 import { rewriteSandboxTs } from "../../common/sandbox/index.js";
 import { runSiteBackendWorker } from "./sites-backend-runner.js";
 import { type SiteTree, getTreeDir, readSourceFile, treeContentHash } from "./sites-fs.js";
+import { writeRuntimePackages } from "../../common/runtime-sdk/packages.js";
 
 const importGeneration = new Map<string, number>();
 const DATA_REV = "backend-v3";
@@ -51,6 +52,7 @@ async function materializeDataDirUnlocked(siteId: string, tree: SiteTree): Promi
   const stampFile = Bun.file(stampPath(gen));
   const backendFile = Bun.file(backendPath(gen));
   if ((await stampFile.exists()) && (await stampFile.text()) === stamp && (await backendFile.exists())) {
+    await writeRuntimePackages(dirFor(gen), "tool");
     return dirFor(gen);
   }
 
@@ -62,6 +64,7 @@ async function materializeDataDirUnlocked(siteId: string, tree: SiteTree): Promi
   const out = dirFor(gen);
   const backend = readSourceFile(siteId, tree, "backend.ts") || "export async function handle(){return{}}";
   await Bun.write(`${out}/backend.ts`, rewriteSandboxTs(backend));
+  await writeRuntimePackages(out, "tool");
   await Bun.write(stampPath(gen), stamp);
   return out;
 }

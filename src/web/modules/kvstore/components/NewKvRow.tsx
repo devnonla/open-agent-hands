@@ -1,5 +1,6 @@
 import { Button, Input, Tooltip, Icon } from "devnonla-ui";
 import { type KeyboardEvent, type ReactNode, type RefObject, createContext, useContext, useEffect, useImperativeHandle, useRef, useState } from "react";
+import { NO_AUTOFILL } from "src/common/noAutofill";
 
 export interface NewKvRowHandle {
   focusKey: () => void;
@@ -109,12 +110,12 @@ export function NewKvProvider({ onCreate, onCancel, active, handleRef, children 
 
 export function NewKvKeyCell() {
   const { key, setKey, submitting, keyInputRef, onKeyKeyDown } = useNewKv();
-  return <Input ref={keyInputRef} size="small" value={key} onChange={(e) => setKey(e.target.value.toUpperCase())} onKeyDown={onKeyKeyDown} placeholder="BASE_URL" disabled={submitting} />;
+  return <Input ref={keyInputRef} size="small" {...NO_AUTOFILL} value={key} onChange={(e) => setKey(e.target.value.toUpperCase())} onKeyDown={onKeyKeyDown} placeholder="BASE_URL" disabled={submitting} />;
 }
 
 export function NewKvValueCell() {
   const { value, setValue, submitting, valueInputRef, onValueKeyDown } = useNewKv();
-  return <Input ref={valueInputRef} size="small" value={value} onChange={(e) => setValue(e.target.value)} onKeyDown={onValueKeyDown} placeholder="Value" disabled={submitting} />;
+  return <Input ref={valueInputRef} size="small" {...NO_AUTOFILL} value={value} onChange={(e) => setValue(e.target.value)} onKeyDown={onValueKeyDown} placeholder="Value" disabled={submitting} />;
 }
 
 export function NewKvActions() {

@@ -4,6 +4,7 @@ import { SANDBOX_TSCONFIG, rewriteSandboxTs } from "../../common/sandbox/index.j
 import { ogMetaTags } from "../../common/html.js";
 import { PLATFORM_ENTRY_SOURCE, PLATFORM_SITE_API_SOURCE } from "./platform/site-api-source.js";
 import { SITE_RUNTIME_FILES, type SiteTree, getTreeDir, readSourceFile, treeContentHash } from "./sites-fs.js";
+import { UNLOCK_SCENE_SCRIPT } from "./sites-unlock-scene.js";
 
 const importGeneration = new Map<string, number>();
 const BUNDLE_REV = "react-v10-omit-css";
@@ -270,7 +271,6 @@ function compactHtml(html: string): string {
 export function buildSiteUnlockHtml(opts: { title: string; slug: string; error?: string; origin?: string }) {
   const err = opts.error ? `<div class="error" role="alert"><p>${escapeHtml(opts.error)}</p></div>` : "";
   const og = siteOgHead(opts.origin, opts.slug, opts.title);
-  // Meadow wallpaper (same as dashboard DesktopStage) + NonlaUI light card
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -279,76 +279,53 @@ export function buildSiteUnlockHtml(opts: { title: string; slug: string; error?:
   <title>${escapeHtml(opts.title)}</title>
   ${og}
   <style>
-    :root{
-      color-scheme:light;
-      --nonla-bg:#fffcf1;--nonla-fg:#1f1f1e;--nonla-brand:#f18d00;--nonla-solid-fg:#fff;
-      --nonla-fg-tertiary:color-mix(in oklab,var(--nonla-fg) 64%,var(--nonla-bg));
-      --nonla-fg-quaternary:color-mix(in oklab,var(--nonla-fg) 50%,var(--nonla-bg));
-      --nonla-surface:#fff;--nonla-danger:#c0392b;
-      --nonla-border:color-mix(in oklab,var(--nonla-fg) 7%,var(--nonla-bg));
-      --nonla-input:color-mix(in oklab,var(--nonla-fg) 12%,var(--nonla-bg));
-      --nonla-radius:8px;--nonla-height-lg:40px;
-      --border-subtle:color-mix(in srgb,var(--nonla-border) 65%,transparent);
-      --ring:color-mix(in oklab,var(--nonla-brand) 55%,transparent);
-    }
+    :root{color-scheme:light;--ink:#2a2550;--ink-soft:#5a557e;--ink-faint:#8b86a8;--sun:#f18d00;--danger:#b3372a}
     *{box-sizing:border-box}
-    body{margin:0;min-width:320px;background:var(--nonla-bg);color:var(--nonla-fg);font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
-    .wrap{position:relative;display:flex;min-height:100vh;align-items:center;justify-content:center;overflow:hidden;padding:20px}
-    .wallpaper{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center;pointer-events:none;user-select:none}
-    .veil{pointer-events:none;position:absolute;inset:0;background:color-mix(in srgb,var(--nonla-bg) 28%,transparent)}
-    .shell{position:relative;z-index:1;width:100%;max-width:24rem}
-    .card{overflow:hidden;border:1px solid var(--nonla-border);border-radius:var(--nonla-radius);background:var(--nonla-surface);box-shadow:0 16px 48px color-mix(in srgb,var(--nonla-fg) 14%,transparent),0 0 0 1px color-mix(in srgb,var(--nonla-fg) 4%,transparent)}
-    .chrome{display:flex;align-items:center;gap:8px;height:32px;padding:0 12px;border-bottom:1px solid color-mix(in srgb,var(--nonla-border) 65%,transparent);background:var(--nonla-bg)}
-    .chrome-title{font-size:13px;font-weight:600;color:var(--nonla-fg)}
-    .hero{display:flex;flex-direction:column;align-items:center;padding:1.75rem 1.5rem 1.25rem;text-align:center}
-    .icon-wrap{position:relative;margin-bottom:1rem}
-    .icon-glow{pointer-events:none;position:absolute;top:50%;left:50%;width:6.5rem;height:6.5rem;transform:translate(-50%,-50%);border-radius:999px;background:radial-gradient(circle,color-mix(in oklab,var(--nonla-brand) 26%,transparent) 0%,transparent 70%)}
-    .icon{position:relative;display:flex;width:3.5rem;height:3.5rem;align-items:center;justify-content:center;overflow:hidden;border-radius:999px;border:1px solid color-mix(in oklab,var(--nonla-brand) 28%,transparent);background:var(--nonla-surface);color:var(--nonla-brand)}
-    h1{overflow:hidden;margin:0;max-width:100%;color:var(--nonla-fg);font-size:1.25rem;font-weight:600;line-height:1.75rem;letter-spacing:-0.02em;text-overflow:ellipsis;white-space:nowrap}
-    .description{margin:.375rem 0 0;max-width:22rem;color:var(--nonla-fg-tertiary);font-size:.875rem;line-height:1.25rem}
-    form{padding:1.25rem 1.5rem 1.5rem;border-top:1px solid var(--border-subtle)}
-    label{display:block;margin-bottom:.375rem;color:var(--nonla-fg);font-size:.875rem;font-weight:500}
-    .field{margin-bottom:1rem}
+    body{margin:0;min-width:320px;background:#3f4f86;color:var(--ink);font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;-webkit-font-smoothing:antialiased}
+    .wrap{position:relative;display:flex;min-height:100vh;min-height:100dvh;align-items:center;justify-content:center;overflow:hidden;padding:20px;background:linear-gradient(180deg,#5f79b0 0%,#c9a3bf 26%,#fde6bb 47%,#bfa1b8 58%,#3f4f86 100%)}
+    .wallpaper{position:absolute;inset:0;display:block;width:100%;height:100%;pointer-events:none;user-select:none}
+    .shell{position:relative;z-index:1;width:100%;max-width:22.5rem;animation:rise .7s cubic-bezier(.2,.7,.2,1) both}
+    @keyframes rise{from{opacity:0;transform:translateY(12px)}}
+    .card{padding:2.25rem 1.75rem 1.75rem;border:1px solid rgba(255,255,255,.62);border-radius:24px;background:linear-gradient(180deg,rgba(255,252,247,.8) 0%,rgba(255,246,238,.66) 100%);-webkit-backdrop-filter:blur(24px) saturate(1.4);backdrop-filter:blur(24px) saturate(1.4);box-shadow:0 36px 80px -28px rgba(28,24,78,.65),0 3px 10px rgba(28,24,78,.12),inset 0 1px 0 rgba(255,255,255,.8)}
+    @supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){.card{background:rgba(255,250,244,.95)}}
+    .hero{display:flex;flex-direction:column;align-items:center;margin-bottom:1.6rem;text-align:center}
+    .icon{display:flex;width:3.75rem;height:3.75rem;align-items:center;justify-content:center;margin-bottom:1.15rem;border-radius:999px;background:linear-gradient(180deg,#ffdc96 0%,#fbab45 52%,#f18d00 100%);color:#fff;box-shadow:0 0 0 7px rgba(255,200,118,.2),0 0 36px 8px rgba(249,160,60,.42),inset 0 1px 0 rgba(255,255,255,.6)}
+    h1{overflow:hidden;margin:0;max-width:100%;color:var(--ink);font-size:1.375rem;font-weight:600;line-height:1.75rem;letter-spacing:-.022em;text-overflow:ellipsis;white-space:nowrap}
+    .description{margin:.4rem 0 0;color:var(--ink-soft);font-size:.9rem;line-height:1.3rem}
+    .sr-only{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
+    .field{margin-bottom:.875rem}
     .input-wrap{position:relative;display:block}
-    .input-lock{position:absolute;top:50%;left:12px;width:16px;height:16px;transform:translateY(-50%);color:var(--nonla-fg-quaternary);pointer-events:none}
-    input{display:block;width:100%;height:var(--nonla-height-lg);border:1px solid var(--nonla-input);border-radius:var(--nonla-radius);background:var(--nonla-surface);color:var(--nonla-fg);padding:0 12px 0 38px;font:inherit;font-size:.875rem;outline:none;transition:border-color .15s,box-shadow .15s}
-    input::placeholder{color:var(--nonla-fg-tertiary)}
-    /* Class + :focus — :focus alone skips when the tab/window lacks system focus */
-    input.is-focused,input:focus,input:focus-visible{border-color:var(--nonla-brand);box-shadow:0 0 0 3px color-mix(in oklab,var(--nonla-brand) 28%,transparent)}
-    .error{margin:0 0 1rem;padding:.5rem .75rem;border:1px solid color-mix(in oklab,var(--nonla-danger) 20%,transparent);border-radius:6px;background:color-mix(in oklab,var(--nonla-danger) 10%,transparent)}
-    .error p{margin:0;color:var(--nonla-danger);font-size:.75rem;font-weight:500;line-height:1rem}
-    button{display:inline-flex;width:100%;height:var(--nonla-height-lg);align-items:center;justify-content:center;border:0;border-radius:var(--nonla-radius);background:var(--nonla-brand);color:var(--nonla-solid-fg);font:inherit;font-size:.875rem;font-weight:500;cursor:pointer;transition:filter .15s,transform .1s}
-    button:hover{filter:brightness(1.06)}
+    .input-lock{position:absolute;top:50%;left:14px;width:17px;height:17px;transform:translateY(-50%);color:var(--ink-faint);pointer-events:none}
+    input{display:block;width:100%;height:46px;border:1px solid rgba(58,50,112,.16);border-radius:13px;background:rgba(255,255,255,.72);color:var(--ink);padding:0 14px 0 42px;font:inherit;font-size:.9375rem;outline:none;transition:border-color .15s,box-shadow .15s,background-color .15s}
+    input::placeholder{color:var(--ink-faint)}
+    input.is-focused,input:focus,input:focus-visible{border-color:var(--sun);background:rgba(255,255,255,.94);box-shadow:0 0 0 3px rgba(241,141,0,.24)}
+    .error{margin:0 0 .875rem;padding:.55rem .8rem;border:1px solid rgba(179,55,42,.22);border-radius:11px;background:rgba(179,55,42,.09)}
+    .error p{margin:0;color:var(--danger);font-size:.8125rem;font-weight:500;line-height:1.1rem}
+    button{display:inline-flex;width:100%;height:46px;align-items:center;justify-content:center;border:0;border-radius:13px;background:linear-gradient(180deg,#f8a233 0%,#ea7a0b 100%);color:#fff;font:inherit;font-size:.9375rem;font-weight:600;letter-spacing:.005em;text-shadow:0 1px 1px rgba(140,62,0,.3);cursor:pointer;box-shadow:0 12px 26px -12px rgba(226,112,6,.85),inset 0 1px 0 rgba(255,255,255,.38);transition:filter .15s,transform .1s}
+    button:hover{filter:brightness(1.05)}
     button:active{transform:scale(.99);filter:brightness(.96)}
-    button:focus-visible{outline:2px solid var(--ring);outline-offset:3px}
-    button[disabled]{opacity:.65;cursor:wait}
-    @media(max-width:480px){.wrap{padding:16px}}
+    button:focus-visible{outline:2px solid rgba(255,255,255,.9);outline-offset:2px;box-shadow:0 0 0 5px rgba(241,141,0,.55)}
+    button[disabled]{opacity:.7;cursor:wait}
+    @media(max-width:480px){.wrap{padding:16px}.card{padding:2rem 1.375rem 1.375rem}input{font-size:1rem}}
+    @media(prefers-reduced-motion:reduce){.shell{animation:none}}
   </style>
 </head>
 <body>
   <main class="wrap">
-    <img class="wallpaper" src="/bg.jpg" alt="" draggable="false" />
-    <div class="veil" aria-hidden="true"></div>
+    <canvas class="wallpaper" id="bg" aria-hidden="true"></canvas>
     <section class="shell" aria-labelledby="site-title">
       <div class="card">
-        <div class="chrome" aria-hidden="true">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" style="color:var(--nonla-brand)"><rect x="4" y="10" width="16" height="10" rx="2"></rect><path d="M8 10V7a4 4 0 0 1 8 0v3"></path></svg>
-          <span class="chrome-title">Unlock</span>
-        </div>
         <div class="hero">
-          <div class="icon-wrap">
-            <div class="icon-glow" aria-hidden="true"></div>
-            <div class="icon" aria-hidden="true">
-              <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="10" width="16" height="10" rx="2"></rect><path d="M8 10V7a4 4 0 0 1 8 0v3"></path><path d="M12 14v2"></path></svg>
-            </div>
+          <div class="icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="27" height="27" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="4.5" y="10.5" width="15" height="9.5" rx="2.2"></rect><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"></path><path d="M12 14.2v2"></path></svg>
           </div>
           <h1 id="site-title">${escapeHtml(opts.title)}</h1>
           <p class="description">Enter password to continue</p>
         </div>
         <form id="f">
           <div class="field">
-            <label for="p">Password</label>
-            <span class="input-wrap"><svg class="input-lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="4" y="10" width="16" height="10" rx="2"></rect><path d="M8 10V7a4 4 0 0 1 8 0v3"></path></svg><input id="p" name="password" type="password" placeholder="Enter the password" autocomplete="current-password" autofocus required /></span>
+            <label class="sr-only" for="p">Password</label>
+            <span class="input-wrap"><svg class="input-lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="4" y="10" width="16" height="10" rx="2"></rect><path d="M8 10V7a4 4 0 0 1 8 0v3"></path></svg><input id="p" name="password" type="password" placeholder="Password" autocomplete="current-password" autofocus required /></span>
           </div>
           ${err}
           <button type="submit" id="btn">Unlock</button>
@@ -356,6 +333,7 @@ export function buildSiteUnlockHtml(opts: { title: string; slug: string; error?:
       </div>
     </section>
   </main>
+  <script>${UNLOCK_SCENE_SCRIPT}</script>
   <script>
     (async function () {
       var slug = ${JSON.stringify(opts.slug)};

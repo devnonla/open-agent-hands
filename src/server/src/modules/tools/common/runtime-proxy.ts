@@ -2,7 +2,7 @@ import { HttpException } from "../../../common/exceptions/http.exception.js";
 import { deleteRowsByName, getProjectSchemaByRef, insertRowsByName, listProjects, queryRowsByName, resolveProject, updateRowByName } from "../../datatables/datatables.service.js";
 import { defaultKvProjectId, deleteKvByKey, ensureKvProjectId, getKvByKey, listKvEntries, resolveKvProject, upsertKvByKey } from "../../kvstore/kvstore.service.js";
 import { getSecretValueByKey, listSecrets } from "../../secrets/secrets.service.js";
-import { deleteFile, ensureSpace, getFileByKey, listSpaces, listFiles, normalizeKey, fileEtag, fileBlob, putFile, requireSpace, resolveSpace } from "../../storage/storage.service.js";
+import { deleteFile, ensureSpace, fileBlob, fileEtag, fileInfo, getFileByKey, listFiles, listSpaces, normalizeKey, putFile, requireSpace, resolveSpace, spaceInfo, uploadContentType } from "../../storage/storage.service.js";
 
 type RpcBody = { ns?: string; action?: string; args?: Record<string, unknown> };
 
@@ -112,6 +112,7 @@ async function handleDatatable(action: string, args: Record<string, unknown>) {
       return ok(
         await queryRowsByName(String(args.project ?? ""), String(args.table ?? ""), {
           where: args.where as import("../../datatables/datatable-where.util.js").WhereFilter | undefined,
+          ids: Array.isArray(args.ids) ? (args.ids as string[]) : undefined,
           order_by: args.order_by as { key: string; dir?: "asc" | "desc" }[] | undefined,
           limit: typeof args.limit === "number" ? args.limit : undefined,
           offset: typeof args.offset === "number" ? args.offset : undefined,
@@ -128,20 +129,17 @@ async function handleDatatable(action: string, args: Record<string, unknown>) {
   }
 }
 
-function fileMeta(file: { key: string; size: number; contentType: string; updatedAt: Date; publicUrl: string | null }) {
-  return { key: file.key, size: file.size, contentType: file.contentType, updatedAt: file.updatedAt, publicUrl: file.publicUrl };
-}
 
 async function handleStorage(action: string, args: Record<string, unknown>) {
   const spaceRef = String(args.space ?? "").trim();
-  if (action === "list_spaces") return ok((await listSpaces()).items.map((b) => ({ name: b.name, description: b.description, public: b.isPublic, fileCount: b.fileCount, totalBytes: b.totalBytes })));
+  if (action === "list_spaces") return ok((await listSpaces()).items.map(spaceInfo));
   if (!spaceRef) throw new Error("storage.space(name) needs a space name");
   switch (action) {
     case "list": {
       const space = await resolveSpace(spaceRef);
       if (!space) return ok([]);
       const result = await listFiles(space, { prefix: typeof args.prefix === "string" ? args.prefix : undefined, limit: 1000 });
-      return ok(result.items.map(fileMeta));
+      return ok(result.items.map(fileInfo));
     }
     case "delete": {
       const space = await requireSpace(spaceRef);
@@ -173,8 +171,8 @@ async function handleStorageBytes(req: Request, pathname: string): Promise<Respo
     if (req.method === "PUT") {
       const space = await ensureSpace(target.space);
       const type = req.headers.get("content-type");
-      const saved = await putFile(space, { key: target.key, data: req.body ?? new Uint8Array(0), contentType: type && type !== "application/octet-stream" ? type : null });
-      return ok(fileMeta(saved));
+      const saved = await putFile(space, { key: target.key, data: req.body ?? new Uint8Array(0), contentType: uploadContentType(type) });
+      return ok(fileInfo(saved));
     }
     if (req.method === "GET") {
       const space = await resolveSpace(target.space);

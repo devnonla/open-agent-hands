@@ -6,6 +6,7 @@ const GROUP_RULES: [string, (name: string) => boolean][] = [
   ["Secrets", (n) => n.startsWith("secret_")],
   ["Datatables", (n) => n.startsWith("datatable_")],
   ["Storage", (n) => n.startsWith("storage_")],
+  ["API keys", (n) => n.startsWith("api_key_")],
   ["Sites", (n) => n.includes("site")],
   ["Jobs", (n) => n.includes("job")],
 ];

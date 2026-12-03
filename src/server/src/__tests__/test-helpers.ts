@@ -93,3 +93,11 @@ export async function authRequest(app: Hono, token: string, method: string, path
   }
   return app.request(path, options);
 }
+
+export async function connectCoreMcp(app: Hono, token: string, opts?: { name?: string; client?: string }): Promise<string> {
+  const { code } = (await (await authRequest(app, token, "POST", "/api/core-mcp/setup-code")).json()) as { code: string };
+  const res = await app.request("/mcp/core/exchange", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code, ...opts }) });
+  return res.text();
+}
+
+export const STUB_CODE = "// @name Stub\n// @description Stub tool\nexport default async function main() {\n  return {};\n}\n";

@@ -2,54 +2,42 @@ import { EFormItemType, Modal, SchemaForm, type TFormItemProps } from "devnonla-
 import { useEffect, useMemo, useState } from "react";
 import { useForm } from "react-hook-form";
 import { apiClient } from "src/common/api";
-import type { ApiKey, DatatableProject, KvStoreEntry } from "src/common/types";
+import type { ApiKey } from "src/common/types";
+import type { ApiKeyScopeOptions } from "../common/apiKeyScopeOptions";
 import { ScopePicker } from "./ScopePicker";
 
 interface ApiKeyFormDialogProps {
   edit?: ApiKey | null;
-  datatableProjects: DatatableProject[];
-  kvEntries: KvStoreEntry[];
-  kvProjectNames?: Record<string, string>;
+  options: ApiKeyScopeOptions;
   onClose: () => void;
   onCreated: (key: ApiKey) => void;
   onUpdated: (key: ApiKey) => void;
 }
 
-type ApiKeyValues = {
-  name: string;
-  datatableProjectIds: string[];
-  datatablesUnrestricted: boolean;
-  kvEntryIds: string[];
-  kvUnrestricted: boolean;
-};
+type ApiKeyValues = Pick<ApiKey, "name" | "datatableProjectIds" | "datatablesUnrestricted" | "kvEntryIds" | "kvUnrestricted" | "storageSpaceIds" | "storageUnrestricted">;
 
-export function ApiKeyFormDialog({ edit, datatableProjects, kvEntries, kvProjectNames = {}, onClose, onCreated, onUpdated }: ApiKeyFormDialogProps) {
+function valuesOf(edit?: ApiKey | null): ApiKeyValues {
+  return {
+    name: edit?.name ?? "",
+    datatableProjectIds: edit?.datatableProjectIds ?? [],
+    datatablesUnrestricted: edit?.datatablesUnrestricted ?? false,
+    kvEntryIds: edit?.kvEntryIds ?? [],
+    kvUnrestricted: edit?.kvUnrestricted ?? false,
+    storageSpaceIds: edit?.storageSpaceIds ?? [],
+    storageUnrestricted: edit?.storageUnrestricted ?? false,
+  };
+}
+
+export function ApiKeyFormDialog({ edit, options, onClose, onCreated, onUpdated }: ApiKeyFormDialogProps) {
   const isEdit = !!edit;
-  const form = useForm<ApiKeyValues>({
-    defaultValues: {
-      name: edit?.name ?? "",
-      datatableProjectIds: edit?.datatableProjectIds ?? [],
-      datatablesUnrestricted: edit?.datatablesUnrestricted ?? false,
-      kvEntryIds: edit?.kvEntryIds ?? [],
-      kvUnrestricted: edit?.kvUnrestricted ?? false,
-    },
-    mode: "onSubmit",
-  });
+  const form = useForm<ApiKeyValues>({ defaultValues: valuesOf(edit), mode: "onSubmit" });
   const [saving, setSaving] = useState(false);
   const rootError = form.formState.errors.root?.message;
-  const datatableProjectIds = form.watch("datatableProjectIds");
-  const datatablesUnrestricted = form.watch("datatablesUnrestricted");
-  const kvEntryIds = form.watch("kvEntryIds");
-  const kvUnrestricted = form.watch("kvUnrestricted");
+  const values = form.watch();
+  const { kvProjectNames } = options;
 
   useEffect(() => {
-    form.reset({
-      name: edit?.name ?? "",
-      datatableProjectIds: edit?.datatableProjectIds ?? [],
-      datatablesUnrestricted: edit?.datatablesUnrestricted ?? false,
-      kvEntryIds: edit?.kvEntryIds ?? [],
-      kvUnrestricted: edit?.kvUnrestricted ?? false,
-    });
+    form.reset(valuesOf(edit));
   }, [edit, form]);
 
   const items: TFormItemProps[] = useMemo(
@@ -72,10 +60,10 @@ export function ApiKeyFormDialog({ edit, datatableProjects, kvEntries, kvProject
         colSpan: 12,
         render: () => (
           <ScopePicker
-            unrestricted={datatablesUnrestricted}
+            unrestricted={values.datatablesUnrestricted}
             onUnrestrictedChange={(checked) => form.setValue("datatablesUnrestricted", checked)}
-            items={datatableProjects}
-            selectedIds={datatableProjectIds}
+            items={options.datatableProjects}
+            selectedIds={values.datatableProjectIds}
             onChange={(ids) => form.setValue("datatableProjectIds", ids)}
             getId={(item) => item.id}
             getLabel={(item) => item.name}
@@ -92,10 +80,10 @@ export function ApiKeyFormDialog({ edit, datatableProjects, kvEntries, kvProject
         colSpan: 12,
         render: () => (
           <ScopePicker
-            unrestricted={kvUnrestricted}
+            unrestricted={values.kvUnrestricted}
             onUnrestrictedChange={(checked) => form.setValue("kvUnrestricted", checked)}
-            items={kvEntries}
-            selectedIds={kvEntryIds}
+            items={options.kvEntries}
+            selectedIds={values.kvEntryIds}
             onChange={(ids) => form.setValue("kvEntryIds", ids)}
             getId={(item) => item.id}
             getLabel={(item) => `${kvProjectNames[item.projectId] ?? "Default"}/${item.key}`}
@@ -111,27 +99,36 @@ export function ApiKeyFormDialog({ edit, datatableProjects, kvEntries, kvProject
           />
         ),
       },
+      {
+        type: EFormItemType.Custom,
+        name: "storageSpaceIds",
+        label: "Storage",
+        colSpan: 12,
+        render: () => (
+          <ScopePicker
+            unrestricted={values.storageUnrestricted}
+            onUnrestrictedChange={(checked) => form.setValue("storageUnrestricted", checked)}
+            items={options.storageSpaces}
+            selectedIds={values.storageSpaceIds}
+            onChange={(ids) => form.setValue("storageSpaceIds", ids)}
+            getId={(item) => item.id}
+            getLabel={(item) => item.name}
+            searchPlaceholder="Search spaces"
+            emptyText="No storage spaces yet"
+            unrestrictedHint="This key can read and write files in every space, and create new spaces."
+          />
+        ),
+      },
     ],
-    [datatableProjectIds, datatableProjects, datatablesUnrestricted, form, kvEntries, kvEntryIds, kvProjectNames, kvUnrestricted],
+    [form, kvProjectNames, options, values.datatableProjectIds, values.datatablesUnrestricted, values.kvEntryIds, values.kvUnrestricted, values.storageSpaceIds, values.storageUnrestricted],
   );
 
-  const onSubmit = form.handleSubmit(async (values) => {
+  const onSubmit = form.handleSubmit(async (submitted) => {
     setSaving(true);
-    const payload = {
-      name: values.name.trim(),
-      datatablesUnrestricted: values.datatablesUnrestricted,
-      datatableProjectIds: values.datatableProjectIds,
-      kvUnrestricted: values.kvUnrestricted,
-      kvEntryIds: values.kvEntryIds,
-    };
+    const payload = { ...submitted, name: submitted.name.trim() };
     try {
-      if (isEdit && edit) {
-        const updated = await apiClient.put<ApiKey>(`/api/api-keys/${edit.id}`, payload);
-        onUpdated(updated);
-      } else {
-        const created = await apiClient.post<ApiKey>("/api/api-keys", payload);
-        onCreated(created);
-      }
+      if (isEdit && edit) onUpdated(await apiClient.put<ApiKey>(`/api/api-keys/${edit.id}`, payload));
+      else onCreated(await apiClient.post<ApiKey>("/api/api-keys", payload));
     } catch (err: unknown) {
       form.setError("root", { message: err instanceof Error ? err.message : "Failed to save" });
     } finally {

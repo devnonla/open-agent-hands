@@ -4,8 +4,7 @@ import { BadRequestException } from "../../common/exceptions/http.exception.js";
 import { followCaptureFile, rewriteSandboxTs, spawnCaptured, unlinkCaptured } from "../../common/sandbox/index.js";
 import { startRuntimeProxy } from "../tools/common/runtime-proxy.js";
 import { type JobLogEntry, createLineBuffer } from "./common/job-logs.js";
-import { writeRuntimePackages } from "../tools/common/runtime-sdk.js";
-import { JOBS_RUNTIME_INDEX_TS } from "./jobs-runtime-sdk.js";
+import { writeRuntimePackages } from "../../common/runtime-sdk/packages.js";
 import { appendRunLogEntries, extendJobLease, finishJobRun, getDraftCode, getJob, getJobRun, isActiveRunStatus, lastSuccessAt, markRunStarted, retryDelayMs, runBudgetMs, setRunAttempts, toPublicJobRun, tryClaimJob } from "./jobs.service.js";
 
 const MAX_CONCURRENT = 3;
@@ -76,7 +75,7 @@ function releaseSlot() {
 
 async function writeRunDir(runId: string, code: string, context: RunContextFile | undefined): Promise<string> {
   const dir = jobRunDir(runId);
-  await writeRuntimePackages(dir, JOBS_RUNTIME_INDEX_TS);
+  await writeRuntimePackages(dir, "job");
 
   await Bun.write(`${dir}/package.json`, JSON.stringify({ name: `job-run-${runId}`, type: "module" }));
   await Bun.write(`${dir}/main.ts`, rewriteSandboxTs(code));

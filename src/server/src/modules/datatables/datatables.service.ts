@@ -302,9 +302,11 @@ export async function resolveProjectAndTable(projectRef: string, tableRef: strin
   return { project, table };
 }
 
-export async function createTable(projectId: string, body: { name: string }) {
+export async function createTable(projectId: string, body: { name: string; columns?: unknown[] }) {
   if (!(await getProject(projectId))) throw new NotFoundException("Project not found");
   const name = assertName(body.name, "name");
+  if (body.columns !== undefined && !Array.isArray(body.columns)) throw new BadRequestException('"columns" must be an array, e.g. [{ "name": "email", "type": "text" }]');
+  const columns = parseNewColumns(body.columns ?? [], new Set(), "The table was not created.");
   const clash = await qone(
     getDb()
       .select()
@@ -316,6 +318,7 @@ export async function createTable(projectId: string, body: { name: string }) {
   const entry: NewDatatableTable = { id: crypto.randomUUID(), projectId, name, createdAt: now, updatedAt: now };
   await qrun(getDb().insert(datatableTables).values(entry));
   wsHub.emit("datatables:table-created", entry);
+  await insertColumns(entry.id as string, columns, -1);
   return entry;
 }
 
@@ -399,84 +402,141 @@ export async function getProjectSchemaByName(projectName: string) {
   return await getProjectSchemaByRef(projectName);
 }
 
-export async function createColumn(tableId: string, body: { name: string; type: string; options?: string[] | null; required?: boolean; sortOrder?: number }) {
-  if (!(await getTable(tableId))) throw new NotFoundException("Table not found");
-  const name = assertColumnName(body.name ?? "");
-  const type = assertColumnType(body.type);
-  if (type === "select" && body.options !== undefined && body.options !== null && !Array.isArray(body.options)) {
-    throw new BadRequestException("options must be a string array");
-  }
-  const clash = await qone(
-    getDb()
-      .select()
-      .from(datatableColumns)
-      .where(and(eq(datatableColumns.tableId, tableId), eq(datatableColumns.name, name))),
-  );
-  if (clash) throw new BadRequestException(`Column "${name}" already exists`);
+export type ColumnInput = { name: string; type: string; options?: string[] | null; required?: boolean };
+export type ColumnChange = { column: string; name?: string; type?: string; options?: string[] | null; required?: boolean };
 
-  const existing = await listColumns(tableId);
-  const sortOrder = body.sortOrder ?? existing.reduce((m, c) => Math.max(m, c.sortOrder), -1) + 1;
-  const entry: NewDatatableColumn = {
-    id: crypto.randomUUID(),
-    tableId,
-    name,
-    type,
-    options: type === "select" ? (body.options ?? []) : null,
-    required: Boolean(body.required),
-    sortOrder,
-    createdAt: new Date(),
-  };
-  await qrun(getDb().insert(datatableColumns).values(entry));
-  wsHub.emit("datatables:column-created", entry);
-  return entry;
+function itemError(i: number, err: unknown, nothingDone: string): BadRequestException {
+  return new BadRequestException(`columns[${i}]: ${err instanceof Error ? err.message : String(err)}. ${nothingDone}`);
 }
 
-export async function updateColumn(id: string, body: { name?: string; type?: string; options?: string[] | null; required?: boolean; sortOrder?: number }) {
+function parseOptions(options: unknown, type: ColumnType): string[] | null | undefined {
+  if (options === undefined) return undefined;
+  if (options !== null && (!Array.isArray(options) || options.some((o) => typeof o !== "string"))) throw new Error("options must be an array of strings");
+  if (options !== null && type !== "select") throw new Error("options only apply to select columns");
+  return options as string[] | null;
+}
+
+function parseRequired(required: unknown): boolean | undefined {
+  if (required !== undefined && typeof required !== "boolean") throw new Error("required must be true or false");
+  return required as boolean | undefined;
+}
+
+function findColumn(columns: DatatableColumn[], ref: unknown): DatatableColumn {
+  const key = typeof ref === "string" ? ref.trim() : "";
+  const col = columns.find((c) => c.id === key || c.name === key);
+  if (!col) throw new Error(`column "${key}" not found`);
+  return col;
+}
+
+async function requireTable(tableId: string): Promise<DatatableTable> {
+  const table = await getTable(tableId);
+  if (!table) throw new NotFoundException("Table not found");
+  return table;
+}
+
+function parseNewColumns(raw: unknown[], names: Set<string>, nothingDone: string) {
+  return raw.map((item, i) => {
+    const column = (item ?? {}) as Record<string, unknown>;
+    try {
+      const name = assertColumnName(typeof column.name === "string" ? column.name : "");
+      const type = assertColumnType(typeof column.type === "string" ? column.type : "");
+      if (names.has(name)) throw new Error(`column "${name}" is listed twice or already exists`);
+      names.add(name);
+      return { name, type, options: type === "select" ? (parseOptions(column.options, type) ?? []) : null, required: parseRequired(column.required) ?? false };
+    } catch (err) {
+      throw itemError(i, err, nothingDone);
+    }
+  });
+}
+
+async function insertColumns(tableId: string, columns: ReturnType<typeof parseNewColumns>, after: number) {
+  let sortOrder = after;
+  const created: NewDatatableColumn[] = [];
+  for (const column of columns) {
+    const entry: NewDatatableColumn = { id: crypto.randomUUID(), tableId, ...column, sortOrder: ++sortOrder, createdAt: new Date() };
+    await qrun(getDb().insert(datatableColumns).values(entry));
+    wsHub.emit("datatables:column-created", entry);
+    created.push(entry);
+  }
+  return created;
+}
+
+export async function createColumns(tableId: string, raw: unknown[], nothingDone = "No columns were added.") {
+  await requireTable(tableId);
+  const current = await listColumns(tableId);
+  const columns = parseNewColumns(raw, new Set(current.map((c) => c.name)), nothingDone);
+  return await insertColumns(tableId, columns, current.reduce((m, c) => Math.max(m, c.sortOrder), -1));
+}
+
+export async function createColumn(tableId: string, body: ColumnInput) {
+  return (await createColumns(tableId, [body], "The column was not added."))[0];
+}
+
+export async function updateColumns(tableId: string, raw: unknown[]) {
+  await requireTable(tableId);
+  const current = await listColumns(tableId);
+  const nothingDone = "Nothing was changed.";
+  const changes = raw.map((item, i) => {
+    const change = (item ?? {}) as Record<string, unknown>;
+    try {
+      const col = findColumn(current, change.column);
+      if (change.name === undefined && change.type === undefined && change.options === undefined && change.required === undefined) throw new Error("pass name, type, options and/or required");
+      const name = change.name !== undefined ? assertColumnName(typeof change.name === "string" ? change.name : "") : col.name;
+      const type = change.type !== undefined ? assertColumnType(typeof change.type === "string" ? change.type : "") : col.type;
+      const parsed = parseOptions(change.options, type);
+      const options = type === "select" ? (parsed ?? col.options ?? []) : null;
+      const required = parseRequired(change.required) ?? col.required;
+      return { col, next: { ...col, name, type, options, required } };
+    } catch (err) {
+      throw itemError(i, err, nothingDone);
+    }
+  });
+  const dupes = [...new Set(changes.filter((c, i) => changes.findIndex((o) => o.col.id === c.col.id) !== i).map((c) => c.col.name))];
+  if (dupes.length) throw new BadRequestException(`"columns" changes ${dupes.join(", ")} more than once. ${nothingDone}`);
+  const finalNames = current.map((col) => changes.find((c) => c.col.id === col.id)?.next.name ?? col.name);
+  const clashes = [...new Set(finalNames.filter((n, i) => finalNames.indexOf(n) !== i))];
+  if (clashes.length) throw new BadRequestException(`Two columns would be named ${clashes.join(", ")}. ${nothingDone}`);
+  const rows = await qall(getDb().select().from(datatableRows).where(eq(datatableRows.tableId, tableId)));
+  const moved = new Map<string, { drop: string[]; set: Record<string, unknown> }>();
+  for (const { col, next } of changes) {
+    let bad = 0;
+    for (const row of rows) {
+      const before = (row.data ?? {})[col.name];
+      let value: unknown;
+      try {
+        value = validateCell({ ...next, name: col.name }, before, false);
+      } catch {
+        bad++;
+        continue;
+      }
+      if (value === undefined || (value === before && next.name === col.name)) continue;
+      const entry = moved.get(row.id) ?? { drop: [], set: {} };
+      entry.drop.push(col.name);
+      entry.set[next.name] = value;
+      moved.set(row.id, entry);
+    }
+    if (bad > 0) throw new BadRequestException(`${bad} row(s) have a "${col.name}" value that does not fit ${next.required ? "a required " : ""}${next.type}${next.options?.length ? ` (${next.options.join(", ")})` : ""}. ${nothingDone} Fix those rows first.`);
+  }
+  const now = new Date();
+  getDb().transaction((tx) => {
+    for (const { col, next } of changes) tx.update(datatableColumns).set({ name: next.name, type: next.type, options: next.options, required: next.required }).where(eq(datatableColumns.id, col.id)).run();
+    for (const row of rows) {
+      const entry = moved.get(row.id);
+      if (!entry) continue;
+      const data = { ...row.data };
+      for (const name of entry.drop) delete data[name];
+      tx.update(datatableRows).set({ data: { ...data, ...entry.set }, updatedAt: now }).where(eq(datatableRows.id, row.id)).run();
+    }
+  });
+  const updated = (await listColumns(tableId)).filter((c) => changes.some((ch) => ch.col.id === c.id));
+  for (const column of updated) wsHub.emit("datatables:column-updated", column);
+  return changes.map((ch) => updated.find((c) => c.id === ch.col.id)!);
+}
+
+export async function updateColumn(id: string, body: Omit<ColumnChange, "column">) {
   const current = await getColumn(id);
   if (!current) throw new NotFoundException("Column not found");
-
-  const name = body.name !== undefined ? assertColumnName(body.name) : current.name;
-  if (name !== current.name) {
-    const clash = await qone(
-      getDb()
-        .select()
-        .from(datatableColumns)
-        .where(and(eq(datatableColumns.tableId, current.tableId), eq(datatableColumns.name, name))),
-    );
-    if (clash) throw new BadRequestException(`Column "${name}" already exists`);
-  }
-
-  const type = body.type !== undefined ? assertColumnType(body.type) : current.type;
-  let options = current.options;
-  if (body.options !== undefined) {
-    if (body.options !== null && !Array.isArray(body.options)) {
-      throw new BadRequestException("options must be a string array");
-    }
-    options = type === "select" ? (body.options ?? []) : null;
-  } else if (type !== "select") {
-    options = null;
-  }
-
-  await qrun(
-    getDb()
-      .update(datatableColumns)
-      .set({
-        name,
-        type,
-        options,
-        required: body.required !== undefined ? Boolean(body.required) : current.required,
-        sortOrder: body.sortOrder !== undefined ? body.sortOrder : current.sortOrder,
-      })
-      .where(eq(datatableColumns.id, id)),
-  );
-
-  if (name !== current.name) {
-    await renameColumnNameInRows(current.tableId, current.name, name);
-  }
-
-  const updated = (await getColumn(id))!;
-  wsHub.emit("datatables:column-updated", updated);
-  return updated;
+  return (await updateColumns(current.tableId, [{ ...body, column: id }]))[0];
 }
 
 export async function reorderColumns(tableId: string, orderedIds: string[]) {
@@ -495,37 +555,34 @@ export async function reorderColumns(tableId: string, orderedIds: string[]) {
   return updated;
 }
 
+export async function deleteColumns(tableId: string, refs: string[]) {
+  await requireTable(tableId);
+  const current = await listColumns(tableId);
+  const keys = refs.map((r) => r.trim());
+  const matches = keys.map((key) => current.find((c) => c.id === key || c.name === key));
+  const missing = keys.filter((_, i) => !matches[i]);
+  if (missing.length) throw new NotFoundException(`Columns not found: ${missing.join(", ")}. Nothing was deleted.`);
+  const unique = [...new Map(matches.map((c) => [c!.id, c!])).values()];
+  const names = unique.map((c) => c.name);
+  const rows = await qall(getDb().select().from(datatableRows).where(eq(datatableRows.tableId, tableId)));
+  const now = new Date();
+  getDb().transaction((tx) => {
+    for (const col of unique) tx.delete(datatableColumns).where(eq(datatableColumns.id, col.id)).run();
+    for (const row of rows) {
+      if (!names.some((name) => name in (row.data ?? {}))) continue;
+      const data = { ...row.data };
+      for (const name of names) delete data[name];
+      tx.update(datatableRows).set({ data, updatedAt: now }).where(eq(datatableRows.id, row.id)).run();
+    }
+  });
+  for (const col of unique) wsHub.emit("datatables:column-deleted", { id: col.id, tableId, name: col.name });
+  return names;
+}
+
 export async function deleteColumn(id: string) {
   const current = await getColumn(id);
   if (!current) throw new NotFoundException("Column not found");
-  await stripColumnNameFromRows(current.tableId, current.name);
-  await qrun(getDb().delete(datatableColumns).where(eq(datatableColumns.id, id)));
-  wsHub.emit("datatables:column-deleted", { id, tableId: current.tableId, name: current.name });
-}
-
-async function stripColumnNameFromRows(tableId: string, name: string) {
-  const rows = await qall(getDb().select().from(datatableRows).where(eq(datatableRows.tableId, tableId)));
-  const db = getDb();
-  const now = new Date();
-  for (const row of rows) {
-    if (!(name in (row.data ?? {}))) continue;
-    const data = { ...row.data };
-    delete data[name];
-    await qrun(db.update(datatableRows).set({ data, updatedAt: now }).where(eq(datatableRows.id, row.id)));
-  }
-}
-
-async function renameColumnNameInRows(tableId: string, from: string, to: string) {
-  const rows = await qall(getDb().select().from(datatableRows).where(eq(datatableRows.tableId, tableId)));
-  const db = getDb();
-  const now = new Date();
-  for (const row of rows) {
-    if (!(from in (row.data ?? {}))) continue;
-    const data = { ...row.data };
-    data[to] = data[from];
-    delete data[from];
-    await qrun(db.update(datatableRows).set({ data, updatedAt: now }).where(eq(datatableRows.id, row.id)));
-  }
+  await deleteColumns(current.tableId, [id]);
 }
 
 // ─── Rows ─────────────────────────────────────────────────────────────────────

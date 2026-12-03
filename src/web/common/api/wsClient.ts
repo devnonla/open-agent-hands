@@ -76,6 +76,9 @@ export type WsEventType =
   | "sites:updated"
   | "sites:deleted"
   | "bg-tasks:updated"
+  | "core-mcp:connection-created"
+  | "core-mcp:connection-updated"
+  | "core-mcp:connection-deleted"
   | "ping"
   | "client:id";
 

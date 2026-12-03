@@ -214,6 +214,8 @@ export interface ApiKey {
   datatableProjectIds: string[];
   kvUnrestricted: boolean;
   kvEntryIds: string[];
+  storageUnrestricted: boolean;
+  storageSpaceIds: string[];
   createdBy: string;
   createdAt: Date;
   lastUsedAt: Date | null;
@@ -224,6 +226,7 @@ export interface ApiKey {
 export interface ApiKeyDetail extends ApiKey {
   datatableProjects: { id: string; name: string }[];
   kvEntries: { id: string; key: string; projectId: string; projectName: string }[];
+  storageSpaces: { id: string; name: string }[];
 }
 
 export type SiteSourceFile = "app.tsx" | "backend.ts" | "styles.css" | "package.json";

@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { BadRequestException, NotFoundException } from "../../common/exceptions/http.exception.js";
 import { requireAuth } from "../../common/middleware/auth.middleware.js";
-import { baseType, browseFiles, deleteSpace, deleteFile, getSpace, resetPublicLink, getFile, listSpaces, listFiles, fileBlob, peekDownloadLink, putFile, takeDownloadLink, takeUploadLink, updateSpace } from "./storage.service.js";
+import { baseType, browseFiles, deleteSpace, deleteFile, downloadResponse, getSpace, resetPublicLink, getFile, listSpaces, listFiles, peekDownloadLink, putFile, takeDownloadLink, takeUploadLink, updateSpace, uploadContentType } from "./storage.service.js";
 
 const app = new Hono();
 
@@ -19,11 +19,6 @@ async function fileOr404(id: string) {
   return file;
 }
 
-export function contentDisposition(kind: "inline" | "attachment", key: string): string {
-  const name = key.split("/").pop() || "file";
-  const ascii = name.replace(/[^\x20-\x7e]/g, "_").replace(/["\\]/g, "_");
-  return `${kind}; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(name)}`;
-}
 
 app.get("/spaces", async (c) => c.json(await listSpaces()));
 
@@ -48,20 +43,12 @@ app.put("/spaces/:id/files", async (c) => {
   const key = c.req.query("key")?.trim();
   if (!key) throw new BadRequestException("Pass the file key as ?key=folder/name.ext and the file as the raw request body");
   const contentType = c.req.header("content-type");
-  return c.json(await putFile(space, { key, data: c.req.raw.body ?? new Uint8Array(0), contentType: contentType && contentType !== "application/octet-stream" ? contentType : null }), 201);
+  return c.json(await putFile(space, { key, data: c.req.raw.body ?? new Uint8Array(0), contentType: uploadContentType(contentType) }), 201);
 });
 
 app.get("/files/:id/download", async (c) => {
   const file = await fileOr404(c.req.param("id"));
-  return new Response(fileBlob(file), {
-    headers: {
-      "Content-Type": file.contentType,
-      "Content-Disposition": contentDisposition("attachment", file.key),
-      "Content-Length": String(file.size),
-      "Cache-Control": "no-store",
-      "X-Content-Type-Options": "nosniff",
-    },
-  });
+  return downloadResponse(file);
 });
 
 app.post("/files/:id/reset-link", async (c) => c.json(await resetPublicLink(await fileOr404(c.req.param("id")))));
@@ -80,7 +67,7 @@ publicStorageLinksRoute.put("/upload/:token", async (c) => {
   const space = link ? await getSpace(link.spaceId) : null;
   if (!link || !space) throw new NotFoundException("Upload link is unknown, already used or expired. Call storage_upload_link again for a new one.");
   const header = c.req.header("content-type");
-  const contentType = link.contentType ?? (header && header !== "application/octet-stream" ? header : null);
+  const contentType = link.contentType ?? uploadContentType(header);
   const saved = await putFile(space, { key: link.key, data: c.req.raw.body ?? new Uint8Array(0), contentType });
   if (link.contentType && baseType(link.contentType) !== baseType(saved.contentType)) return c.json({ ...saved, contentTypeNote: `The bytes are ${saved.contentType}, not ${link.contentType}, so ${saved.contentType} was stored.` }, 201);
   return c.json(saved, 201);
@@ -91,15 +78,5 @@ publicStorageLinksRoute.get("/download/:token", async (c) => {
   const link = c.req.method === "HEAD" ? peekDownloadLink(token) : takeDownloadLink(token);
   const file = link ? await getFile(link.fileId) : null;
   if (!link || !file) throw new NotFoundException("Download link is unknown, already used or expired, or the file was deleted. Call storage_download_link again for a new one.");
-  return new Response(fileBlob(file), {
-    headers: {
-      "Content-Type": file.contentType,
-      "Content-Disposition": contentDisposition("attachment", file.key),
-      "Content-Length": String(file.size),
-      "Cache-Control": "no-store",
-      "X-Content-Type-Options": "nosniff",
-      "X-Robots-Tag": "noindex, nofollow, noarchive",
-      "Referrer-Policy": "no-referrer",
-    },
-  });
+  return downloadResponse(file, { "X-Robots-Tag": "noindex, nofollow, noarchive", "Referrer-Policy": "no-referrer" });
 });

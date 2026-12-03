@@ -2,9 +2,10 @@ import { Button, Card, Empty, Icon, Popconfirm, Table, Tag, message } from "devn
 import type { ColumnsType } from "devnonla-ui";
 import { useCallback, useEffect, useState } from "react";
 import { apiClient } from "src/common/api";
-import type { ApiKey, DatatableProject, KvProject, KvStoreEntry } from "src/common/types";
+import type { ApiKey } from "src/common/types";
 import RenderIf from "src/components/RenderIf";
 import { useNavigate } from "react-router-dom";
+import { type ApiKeyScopeOptions, EMPTY_SCOPE_OPTIONS, loadApiKeyScopeOptions } from "../common/apiKeyScopeOptions";
 import { ApiKeyFormDialog } from "./ApiKeyFormDialog";
 
 function scopeLabel(unrestricted: boolean, count: number, singular: string, plural: string): string | null {
@@ -14,7 +15,7 @@ function scopeLabel(unrestricted: boolean, count: number, singular: string, plur
 }
 
 function AccessTags({ row }: { row: ApiKey }) {
-  const tags = [scopeLabel(row.datatablesUnrestricted, (row.datatableProjectIds ?? []).length, "datatable", "datatables"), scopeLabel(row.kvUnrestricted, (row.kvEntryIds ?? []).length, "KV key", "KV keys")].filter((label): label is string => !!label);
+  const tags = [scopeLabel(row.datatablesUnrestricted, (row.datatableProjectIds ?? []).length, "datatable", "datatables"), scopeLabel(row.kvUnrestricted, (row.kvEntryIds ?? []).length, "KV key", "KV keys"), scopeLabel(row.storageUnrestricted, (row.storageSpaceIds ?? []).length, "space", "spaces")].filter((label): label is string => !!label);
 
   if (tags.length === 0) return <span className="text-xs text-muted-foreground">None</span>;
   return (
@@ -29,9 +30,7 @@ function AccessTags({ row }: { row: ApiKey }) {
 export function ApiKeysCard() {
   const navigate = useNavigate();
   const [keys, setKeys] = useState<ApiKey[]>([]);
-  const [datatableProjects, setDatatableProjects] = useState<DatatableProject[]>([]);
-  const [kvEntries, setKvEntries] = useState<KvStoreEntry[]>([]);
-  const [kvProjectNames, setKvProjectNames] = useState<Record<string, string>>({});
+  const [options, setOptions] = useState<ApiKeyScopeOptions>(EMPTY_SCOPE_OPTIONS);
   const [loading, setLoading] = useState(true);
   const [showCreate, setShowCreate] = useState(false);
   const [editKey, setEditKey] = useState<ApiKey | null>(null);
@@ -39,16 +38,9 @@ export function ApiKeysCard() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const [keyResult, projectResult, kvResult, kvProjectResult] = await Promise.all([
-        apiClient.get<{ items: ApiKey[] }>("/api/api-keys"),
-        apiClient.get<DatatableProject[]>("/api/datatables/projects"),
-        apiClient.get<{ items: KvStoreEntry[] }>("/api/kvstore", { sorts: "key" }),
-        apiClient.get<{ items: KvProject[] }>("/api/kvstore/projects"),
-      ]);
+      const [keyResult, scopeOptions] = await Promise.all([apiClient.get<{ items: ApiKey[] }>("/api/api-keys"), loadApiKeyScopeOptions()]);
       setKeys(keyResult.items);
-      setDatatableProjects(projectResult);
-      setKvEntries(kvResult.items);
-      setKvProjectNames(Object.fromEntries(kvProjectResult.items.map((p) => [p.id, p.name === "default" ? "Default" : p.name])));
+      setOptions(scopeOptions);
     } catch {
       message.error("Failed to load API keys");
     } finally {
@@ -124,7 +116,7 @@ export function ApiKeysCard() {
             New API key
           </Button>
         </div>
-        <Card caption="Each key reaches only the datatables and KV keys you pick. Open a key for its prompt.">
+        <Card caption="Each key reaches only the datatables, KV keys and storage spaces you pick. Open a key for its prompt.">
           <Table
             className="rounded-xl [&_th]:bg-card!"
             rowKey="id"
@@ -142,10 +134,10 @@ export function ApiKeysCard() {
       </section>
 
       <RenderIf condition={showCreate}>
-        <ApiKeyFormDialog datatableProjects={datatableProjects} kvEntries={kvEntries} kvProjectNames={kvProjectNames} onClose={() => setShowCreate(false)} onCreated={handleCreated} onUpdated={handleUpdated} />
+        <ApiKeyFormDialog options={options} onClose={() => setShowCreate(false)} onCreated={handleCreated} onUpdated={handleUpdated} />
       </RenderIf>
       <RenderIf condition={!!editKey}>
-        <ApiKeyFormDialog edit={editKey} datatableProjects={datatableProjects} kvEntries={kvEntries} kvProjectNames={kvProjectNames} onClose={() => setEditKey(null)} onCreated={handleCreated} onUpdated={handleUpdated} />
+        <ApiKeyFormDialog edit={editKey} options={options} onClose={() => setEditKey(null)} onCreated={handleCreated} onUpdated={handleUpdated} />
       </RenderIf>
     </>
   );

@@ -2,7 +2,7 @@ import { toolSandboxDir } from "../../../common/utils/data-paths.js";
 import { existsSync, mkdirSync, readdirSync, statSync, rmSync } from "node:fs";
 import { SANDBOX_TSCONFIG, detectPackages, ensureWritableDir, followCaptureFile, isPkgInstalled, readCapturedOutput, rewriteSandboxTs, sandboxChildEnv, spawnCaptured, unlinkCaptured, wrapForSandbox } from "../../../common/sandbox/index.js";
 import { startRuntimeProxy } from "./runtime-proxy.js";
-import { writeToolsRuntimePackage } from "./runtime-sdk.js";
+import { writeRuntimePackages } from "../../../common/runtime-sdk/packages.js";
 
 /** Soft-wait before detaching a custom tool into bgTaskRegistry (Cursor-style). */
 export const CUSTOM_TOOL_SOFT_WAIT_MS = 120_000;
@@ -405,7 +405,7 @@ async function prepareToolRun(toolId: string, code: string): Promise<PreparedRun
   const installError = await ensurePackages(toolId, sandboxDir, pkgs);
   if (installError) return installError;
 
-  await writeToolsRuntimePackage(sandboxDir);
+  await writeRuntimePackages(sandboxDir, "tool");
 
   const userCode = rewriteSandboxTs(ensureDefaultExport(code));
   const userFile = `user_${hashShort(userCode)}.ts`;
