@@ -70,6 +70,7 @@ Dry-run with `gh workflow run Release --ref main` before tagging. Never retag a 
 ### Single binary
 - `scripts/build-binary.ts` generates `src/server/src/embedded-assets.ts`, which imports every `src/web/dist` file with `{ type: "file" }`. It then runs `bun build --compile` and restores the empty stub. Keep the stub committed as an empty map; `app.ts` falls back to `src/web/dist` on disk when the map is empty.
 - Child processes run the binary itself as Bun by setting `BUN_BE_BUN=1` (`common/sandbox/env.ts`, `jobs-runner.ts`). Always spawn `process.execPath`, never a bare `bun`.
+- `scripts/install.sh` installs the binary to `~/.local/bin` and, on Linux with systemd, writes, enables and (re)starts an `agenthands` unit (system unit as root, user unit otherwise; `AGENTHANDS_SERVICE=0` skips it). It exits non-zero if the service does not stay up.
 - Migrations are embedded via `import … with { type: "text" }` in `common/db/migrations/index.ts`. A new migration needs a new `00NN_name.sql` **and** an entry in that index.
 
 ### Claude Code plugin (`plugins/agenthands/`)

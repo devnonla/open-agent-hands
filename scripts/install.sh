@@ -50,7 +50,6 @@ install_cli() {
   fi
   echo "Installed agenthands to $INSTALL_DIR/agenthands"
   print_path_hint
-  echo "Run: agenthands   (then open http://127.0.0.1:8429)"
 }
 
 install_oahctl() {
@@ -70,6 +69,59 @@ install_oahctl() {
   echo "Next: oahctl login   (or oahctl login https://your-server --name vps)"
 }
 
+has_systemd() {
+  [ "$os" = "linux" ] && [ "${AGENTHANDS_SERVICE:-1}" != "0" ] && command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ]
+}
+
+write_unit() {
+  cat >"$1" <<EOF
+[Unit]
+Description=Agent Hands
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStart="$INSTALL_DIR/agenthands"
+Restart=on-failure
+
+[Install]
+WantedBy=$2
+EOF
+}
+
+start_service() {
+  user_unit="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/agenthands.service"
+  if [ "$(id -u)" = "0" ] && [ ! -f "$user_unit" ]; then
+    unit=/etc/systemd/system/agenthands.service
+    sc="systemctl"
+    logs="journalctl -u agenthands"
+    target=multi-user.target
+  else
+    unit="$user_unit"
+    sc="systemctl --user"
+    logs="journalctl --user -u agenthands"
+    target=default.target
+    $sc show-environment >/dev/null 2>&1 || return 1
+  fi
+
+  if [ ! -f "$unit" ]; then
+    mkdir -p "$(dirname "$unit")"
+    write_unit "$unit" "$target"
+  fi
+  $sc daemon-reload && $sc enable agenthands >/dev/null 2>&1 && $sc restart agenthands || return 1
+  sleep 3
+  if ! $sc is-active --quiet agenthands; then
+    echo "The agenthands service did not stay up. See why with: $logs" >&2
+    exit 1
+  fi
+
+  echo "agenthands is running as a service and starts again after a reboot."
+  echo "Status: $sc status agenthands   Logs: $logs -f"
+  if [ "$sc" = "systemctl --user" ] && ! loginctl enable-linger "$(id -un)" >/dev/null 2>&1; then
+    echo "To keep it running after you log out, run once: sudo loginctl enable-linger $(id -un)"
+  fi
+}
+
 if [ "$CLI_ONLY" = "1" ]; then
   install_oahctl
   print_path_hint
@@ -78,3 +130,9 @@ fi
 
 install_cli
 install_oahctl
+
+if has_systemd && start_service; then
+  echo "Open http://127.0.0.1:8429, through your HTTPS proxy if this is a server."
+else
+  echo "Run: agenthands   (then open http://127.0.0.1:8429)"
+fi

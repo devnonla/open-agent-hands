@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **`install.sh` starts the server as a service on Linux.** With systemd it writes an `agenthands` unit, enables it and starts it, so the server keeps running and comes back after a reboot: a system service when run as root, a user service otherwise. Running it again updates and restarts the service. If the service does not stay up, it says so and points at the logs. `AGENTHANDS_SERVICE=0` skips it.
+
 ## [0.7.0] - 2026-12-03
 
 **The shared Core MCP key is gone.** Every agent now has its own key from a one-time setup code. Agents set up with the old key stop working after this update: copy a new setup prompt from **Connect** and paste it into each one.

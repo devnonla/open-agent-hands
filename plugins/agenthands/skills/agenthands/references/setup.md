@@ -31,23 +31,10 @@ docker compose up -d
 curl -fsSL https://github.com/devnonla/open-agent-hands/releases/latest/download/install.sh | sh
 ```
 
-- Installs `~/.local/bin/agenthands` (Linux or macOS). Start it with `agenthands` (options: `--port`, `--host`, `--data-dir`; default host `127.0.0.1`). It runs in the foreground, so start it in the background or as a service:
-
-```bash
-mkdir -p ~/.config/systemd/user
-cat > ~/.config/systemd/user/agenthands.service <<'EOF'
-[Unit]
-Description=Agent Hands
-
-[Service]
-ExecStart=%h/.local/bin/agenthands
-Restart=on-failure
-
-[Install]
-WantedBy=default.target
-EOF
-systemctl --user daemon-reload && systemctl --user enable --now agenthands
-```
+- Installs `~/.local/bin/agenthands`. On Linux with systemd it also enables and starts an `agenthands` service: a system service as root (`/etc/systemd/system/agenthands.service`), a user service otherwise (`~/.config/systemd/user/agenthands.service`; it tells you to run `sudo loginctl enable-linger <user>` if it could not keep it running after logout). Running the script again updates the binary and restarts the service. `AGENTHANDS_SERVICE=0` skips the service.
+- Install `bubblewrap` first (`sudo apt-get install -y bubblewrap`) so tools and jobs run sandboxed.
+- Options (`--port`, `--host`, `--data-dir`; default host `127.0.0.1`) go in the unit's `ExecStart`. On macOS or without systemd, run `agenthands` yourself.
+- Service down: `systemctl status agenthands` and `journalctl -u agenthands` (add `--user` for a user service).
 
 - Port 8429 busy: `lsof -nP -iTCP:8429 -sTCP:LISTEN`, or run on another port with `agenthands --port 9000`.
 
@@ -120,5 +107,5 @@ Update it with `claude plugin update agenthands@agenthands`.
 
 ## Update and remove
 
-- Binary: run the install command again, then restart it. Docker: `docker compose pull && docker compose up -d`, after backing up the volume.
+- Binary: run the install command again; it restarts the service. Docker: `docker compose pull && docker compose up -d`, after backing up the volume.
 - Remove: Docker, `docker compose down` (add `-v` only to delete the data). Binary: stop it, then `rm ~/.local/bin/agenthands ~/.local/bin/oahctl`. Deleting `~/.open-agent-hands` deletes all data; ask first, it cannot be undone.

@@ -70,12 +70,14 @@ To build the image from source instead, run `docker build -t ghcr.io/devnonla/op
 
 ### Without Docker
 
-The install script puts the `agenthands` binary in `~/.local/bin` (Linux, or macOS to try it out):
+The install script puts the `agenthands` binary in `~/.local/bin`. On Linux with systemd it also starts it as a service that comes back after a reboot (a system service as root, a user service otherwise). Install `bubblewrap` too, so tools and jobs run sandboxed:
 
 ```bash
+sudo apt-get install -y bubblewrap
 curl -fsSL https://github.com/devnonla/open-agent-hands/releases/latest/download/install.sh | sh
-agenthands                       # http://127.0.0.1:8429
 ```
+
+Check it with `systemctl status agenthands` (`systemctl --user status agenthands` as a normal user). Set `AGENTHANDS_SERVICE=0` to skip the service. On macOS, or without systemd, run `agenthands` yourself.
 
 | Option | Default |
 | --- | --- |
@@ -83,7 +85,7 @@ agenthands                       # http://127.0.0.1:8429
 | `-H, --host` | `127.0.0.1` (env `HOST`) |
 | `-d, --data-dir` | `~/.open-agent-hands` (env `DATA_DIR`) |
 
-On a server, keep it running with your process manager (for example a systemd service) and put the same reverse proxy in front.
+Options go in the service's `ExecStart` line (`/etc/systemd/system/agenthands.service`, or `~/.config/systemd/user/agenthands.service`). Put the same reverse proxy in front.
 
 ## Connect your agent
 
@@ -245,7 +247,7 @@ docker run --rm -v agenthands-data:/data -v "$PWD":/backup debian tar czf /backu
 
 To stay on one version, replace `latest` with a version such as `0.5.0` in `docker-compose.yml`.
 
-Without Docker, run the install script again and restart `agenthands`.
+Without Docker, run the install script again. It restarts the service with the new version.
 
 The server checks GitHub for a newer release at most every 6 hours. Set `AGENTHANDS_UPDATE_REPO=off` to turn that off.
 
