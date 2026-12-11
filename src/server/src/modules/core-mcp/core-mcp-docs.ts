@@ -4,16 +4,16 @@ export const README_TOOLS_START = "<!-- core-tools:start -->";
 export const README_TOOLS_END = "<!-- core-tools:end -->";
 
 export const PLUGIN_REFERENCE_FOR_GROUP: Record<string, string> = {
-  Guide: "SKILL.md",
-  Tools: "references/tools.md",
-  "MCP servers": "references/mcp-servers.md",
-  KV: "references/kv.md",
-  Secrets: "references/secrets.md",
-  Datatables: "references/datatables.md",
-  Storage: "references/storage.md",
-  "API keys": "references/api-keys.md",
-  Sites: "references/sites.md",
-  Jobs: "references/jobs.md",
+  Guide: "agenthands/SKILL.md",
+  Tools: "tools/SKILL.md",
+  "MCP servers": "agenthands/references/mcp-servers.md",
+  KV: "agenthands/references/kv.md",
+  Secrets: "agenthands/references/secrets.md",
+  Datatables: "agenthands/references/datatables.md",
+  Storage: "agenthands/references/storage.md",
+  "API keys": "agenthands/references/api-keys.md",
+  Sites: "sites/SKILL.md",
+  Jobs: "jobs/SKILL.md",
 };
 
 const VERBS = "list|get|set|create|update|delete|run|edit|add|remove|move|manage|publish|preview|clear|rename|query|insert|upload|download|reset";

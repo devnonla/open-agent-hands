@@ -62,7 +62,7 @@ A typical change touches these places:
 1. **Service:** `src/server/src/modules/<feature>/<feature>.service.ts`. Put every rule here (validation, all-or-nothing batches, safety checks) so the route, the Core MCP tool and the runtime SDK share it.
 2. **Database:** if the schema changes, add `src/server/src/common/db/migrations/00NN_name.sql` **and** register it in `migrations/index.ts`, then update `common/db/schema.ts`.
 3. **Core MCP tool:** add it in `core-mcp.tools.ts`. Name it `verb_noun`, accept names as well as ids, and return compact JSON. Keep it thin: parse arguments, call the service, shape the result.
-4. **Docs, in the same change:** the plugin reference for the tool's group (`plugins/agenthands/skills/agenthands/references/`), `core-mcp-guide.ts` if it changes how code is written, and `bun run sync:docs` for the README table. `docs-sync.test.ts` fails when they drift.
+4. **Docs, in the same change:** the plugin skill or reference for the tool's group (under `plugins/agenthands/skills/`, mapped in `core-mcp-docs.ts`), `core-mcp-guide.ts` if it changes how code is written, and `bun run sync:docs` for the README table. `docs-sync.test.ts` fails when they drift.
 5. **HTTP route** for the UI, in `<feature>.route.ts`.
 6. **UI**, if people need to see it, in `src/web/modules/<feature>/`. Make one list request per page and patch the Redux list from responses or WebSocket events instead of refetching.
 7. **Tests** in `src/server/src/__tests__/`.

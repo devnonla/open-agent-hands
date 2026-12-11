@@ -1,3 +1,8 @@
+---
+name: setup
+description: Install, update or remove an Agent Hands server (Docker on a VPS, or the binary as a systemd service) and connect Claude Code, Codex, Cursor or other MCP clients to it with a one-time setup code. Use when asked to install, set up, update, remove or connect Agent Hands, or when an oahctl or mcp__agenthands__* call says the key was rejected or disconnected.
+---
+
 # Install the server and connect clients
 
 Use this when the user asks to install, run, update or remove Agent Hands, or to connect an agent or MCP client to it. Do the shell work yourself; leave the account, the password and the copy from the web UI to the user.
@@ -84,9 +89,9 @@ Core MCP is Streamable HTTP at `<server url>/mcp/core`, with header `Authorizati
 
 ### Hosted MCP servers
 
-A hosted server exposes only the tools assigned to it, at `<server url>/mcp/<id>` with its own `ra_mcp_…` key. That key is for clients that should only use those tools, not for managing Agent Hands. See [mcp-servers.md](mcp-servers.md).
+A hosted server exposes only the tools assigned to it, at `<server url>/mcp/<id>` with its own `ra_mcp_…` key. That key is for clients that should only use those tools, not for managing Agent Hands. See [mcp-servers.md](../agenthands/references/mcp-servers.md).
 
-## 5. The skill
+## 5. The skills
 
 In Claude Code:
 
@@ -95,7 +100,7 @@ claude plugin marketplace add devnonla/open-agent-hands
 claude plugin install agenthands@agenthands
 ```
 
-Update it with `claude plugin update agenthands@agenthands`.
+The plugin has five skills: `setup` (this one), `tools`, `jobs`, `sites`, and `agenthands` for how to call the server, the rules and the data features. Update them with `claude plugin update agenthands@agenthands`.
 
 ## Troubleshooting
 

@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **The Claude Code plugin has five skills instead of one.** `setup`, `tools`, `jobs` and `sites` are their own skills, so Claude loads only the one for the task; `agenthands` keeps how to call the server, the rules and the data features (datatables, MCP servers, KV, secrets, storage, API keys, runtime SDK). Update with `claude plugin update agenthands@agenthands`.
+
 ## [0.7.1] - 2026-12-11
 
 ### Security

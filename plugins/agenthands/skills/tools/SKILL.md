@@ -1,4 +1,11 @@
+---
+name: tools
+description: Write, change, test and publish Agent Hands tools: one TypeScript module with a // @name, // @description, // @param header, run by Bun. Use before create_tool, edit_tool_code, update_tool, run_tool, move_tool or manage_tool_folder, or when the user asks for a tool, a tool icon or tool folders.
+---
+
 # Tools
+
+Calls go through `oahctl <tool>` or the `mcp__agenthands__*` tools. Not connected yet, or the key was rejected: use the `setup` skill. General rules (look first, test, `confirm=true` to delete, no secrets in chat) are in the `agenthands` skill.
 
 A tool is one TypeScript module run by Bun. The name, description and input schema are read from the comment header, so the header must be exact.
 
@@ -30,7 +37,7 @@ export default async function main(input: { city: string; days?: number; unit?: 
 - Return any JSON-serializable value. Throw an Error to fail: the caller sees `{ ok: false, error }`.
 - Default timeout is 120 seconds per run. Keep a tool short; use a job for long work.
 - npm packages are installed automatically from import specifiers. If the npm name differs from the import path, add a trailing comment: `import x from "x/sub" // bun: real-package`.
-- For kv, secrets and datatables inside the code, read [runtime.md](runtime.md). Never hardcode a token; read it with `agenthands.secrets.get("API_TOKEN")` and tell the user which secret key to add.
+- For kv, secrets and datatables inside the code, read [runtime.md](../agenthands/references/runtime.md). Never hardcode a token; read it with `agenthands.secrets.get("API_TOKEN")` and tell the user which secret key to add.
 
 ## Icon (optional)
 Give a tool an icon so people can spot it in the UI. Pass `icon` to `create_tool` as one inline SVG string, or change it later with `update_tool { tool, icon }`, which only touches the icon; `icon: ""` removes it. Without an icon (or if it cannot be drawn) the UI shows the default Tools icon.
@@ -67,5 +74,5 @@ Pick an icon that says what the tool does or which service it talks to. Keep one
    - `code` replaces the whole module. Use it for rewrites.
    - The header is re-read on every change, so removing a `@param` line removes that input. The change is live at once on every MCP server that exposes the tool.
 5. To call any saved tool, even one created in this session, use `run_tool`. No MCP reconnect is needed. Saved tools are not MCP tools of the session, so never call them by name. `get_tool_schema { tools: [...] }` takes many ids or names at once and returns `{ callWith: "run_tool", tools: [{ tool, description, input }] }`, where `input` is the JSON schema of `run_tool`'s `input`.
-6. To use the tool from another MCP client, put it on a hosted server: [mcp-servers.md](mcp-servers.md).
+6. To use the tool from another MCP client, put it on a hosted server: [mcp-servers.md](../agenthands/references/mcp-servers.md).
 7. `manage_tool_folder` and `move_tool { tools: [...], folder? }` only organize tools. `delete_tool { tools: [...], confirm: true }` deletes several at once and none if any is missing. Tool results show the folder by name (`folder`), and `manage_tool_folder list` lists each folder's tool names.

@@ -1,4 +1,11 @@
+---
+name: sites
+description: Build and publish Agent Hands sites: a small React app (app.tsx, styles.css) with a backend.ts, served at /public/sites/<slug>, optionally behind a password. Use before create_site, edit_site_file, preview_site or publish_site, or when the user wants a web page, dashboard or form.
+---
+
 # Sites
+
+Calls go through `oahctl <tool>` or the `mcp__agenthands__*` tools. Not connected yet, or the key was rejected: use the `setup` skill. General rules (look first, test, `confirm=true` to delete, no secrets in chat) are in the `agenthands` skill.
 
 A site is a small React app with a backend. There is no draft or review step: every `edit_site_file` changes the live site at once. Check each change with `preview_site`, then publish it.
 
@@ -24,7 +31,7 @@ export async function handle({ request, params, query, agenthands }) {
 ```
 
 - Return plain JSON. A returned `Response` is not sent as-is, so don't use one. Throw an Error to send a failure: the page sees "handle(GET) failed: ..." or "handle(POST) failed: ...".
-- `agenthands` gives kv, secrets and datatables, see [runtime.md](runtime.md). Anyone who can open a published site can trigger the backend, so validate input and never return secret values.
+- `agenthands` gives kv, secrets and datatables, see [runtime.md](../agenthands/references/runtime.md). Anyone who can open a published site can trigger the backend, so validate input and never return secret values.
 - `styles.css`: plain CSS, applied automatically.
 - `package.json` is generated from imports. Do not edit dependencies by hand. npm imports are installed automatically.
 

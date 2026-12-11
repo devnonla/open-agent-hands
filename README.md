@@ -91,7 +91,7 @@ Options go in the service's `ExecStart` line (`/etc/systemd/system/agenthands.se
 
 1. In the web UI, open **Connect**.
 2. On the **CLI** tab (recommended), click **Copy setup prompt** and paste it into your agent. It installs `oahctl`, logs in to this server and checks that it works. The prompt carries a one-time setup code (10 minutes) instead of the key, so the real key never appears in the chat. Each agent that connects this way gets its own key, listed on its tab of the **Connect** page, where you can disconnect it. Agents that can't run shell commands use the **MCP** tab instead, which has the endpoint, a command that prints a key for one client, and an MCP setup prompt.
-3. The prompt also installs the skill in Claude Code, so it knows the exact formats for tools, jobs, sites and datatables. To do it by hand:
+3. The prompt also installs the Agent Hands skills in Claude Code (setup, tools, jobs, sites, and one for data), so it knows the exact formats. To do it by hand:
 
    ```bash
    claude plugin marketplace add devnonla/open-agent-hands

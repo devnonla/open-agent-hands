@@ -5,7 +5,7 @@ import { PLUGIN_REFERENCE_FOR_GROUP, TOOL_NAME_PATTERN, coreToolNames, readmeToo
 import { listCoreToolGroups } from "../modules/core-mcp/core-mcp.tools.js";
 
 const ROOT = join(import.meta.dir, "..", "..", "..", "..");
-const SKILL_DIR = join(ROOT, "plugins", "agenthands", "skills", "agenthands");
+const SKILL_DIR = join(ROOT, "plugins", "agenthands", "skills");
 const read = (path: string) => Bun.file(path).text();
 
 function filesUnder(dir: string, ext: RegExp): string[] {

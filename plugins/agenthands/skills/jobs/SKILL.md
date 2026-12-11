@@ -1,4 +1,11 @@
+---
+name: jobs
+description: Write and schedule Agent Hands jobs: Bun/TypeScript scripts on a cron schedule, with steps, logs, input, output and retries. Use before create_job, update_job, run_job or get_job_runs, or when the user wants something to run on a schedule.
+---
+
 # Jobs
+
+Calls go through `oahctl <tool>` or the `mcp__agenthands__*` tools. Not connected yet, or the key was rejected: use the `setup` skill. General rules (look first, test, `confirm=true` to delete, no secrets in chat) are in the `agenthands` skill.
 
 A job is a Bun/TypeScript script run on a cron schedule. It is a plain script with top-level `await`, not a function. Import the SDK and write the work.
 
@@ -19,7 +26,7 @@ agenthands.output({ synced: issues.length });
 - `retries` (0-10) re-runs only that step, waiting `backoffMs × 2^n` (default 1000 ms). Use it for flaky network calls.
 - Keep steps coarse: fetch, transform, save. Do not wrap every call.
 - `agenthands.log.info / warn / error(message, data?)` write run logs. `data` is any JSON value. `console.log` also works.
-- kv, secrets and datatables work as in [runtime.md](runtime.md).
+- kv, secrets and datatables work as in [runtime.md](../agenthands/references/runtime.md).
 - Throw to fail the run. Exit normally to succeed.
 
 ## Run context: `agenthands.run`

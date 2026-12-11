@@ -74,8 +74,8 @@ Dry-run with `gh workflow run Release --ref main` before tagging. Never retag a 
 - Migrations are embedded via `import … with { type: "text" }` in `common/db/migrations/index.ts`. A new migration needs a new `00NN_name.sql` **and** an entry in that index.
 
 ### Claude Code plugin (`plugins/agenthands/`)
-- A plugin with one skill, `agenthands`, whose `SKILL.md` is a short index and `references/<group>.md` holds one file per group (setup, tools, jobs, sites, datatables, mcp-servers, kv, secrets, storage, runtime). Listed by `.claude-plugin/marketplace.json`. Claude loads the skill locally, then reads only the reference it needs, so agents get the exact formats without a tool call. `setup.md` covers installing the server and connecting clients, for an agent that has the skill but no server yet; keep it in step with the Connect page and `install.sh`.
-- Keep each reference in step with `core-mcp-guide.ts` and the Core MCP tools (see **Keep everything in sync**). Bump `plugin.json` `version` only in a release where the plugin changed (the `release` skill checks this).
+- A plugin with five skills in `skills/<name>/SKILL.md`, listed by `.claude-plugin/marketplace.json`, so agents get the exact formats without a tool call and each can be tuned on its own: `setup` (install the server, connect clients; keep it in step with the Connect page and `install.sh`), `tools`, `jobs`, `sites`, and `agenthands`, the entry point with how to call the server, the rules, and `references/<group>.md` for datatables, mcp-servers, kv, secrets, storage, api-keys and runtime. Claude loads a skill only when its description matches, then reads only the reference it needs.
+- Keep each skill and reference in step with `core-mcp-guide.ts` and the Core MCP tools (see **Keep everything in sync**). Bump `plugin.json` `version` only in a release where the plugin changed (the `release` skill checks this).
 
 ### Database
 SQLite only (`bun:sqlite`, `{DATA_DIR}/data.db`, WAL). The schema is in `common/db/schema.ts`, using the helpers in `common/db/columns.ts`: timestamps as unix-second integers, JSON as TEXT, booleans as integers. Tests run the real migrations on an in-memory DB (`__tests__/test-helpers.ts`). Datatable filtering uses SQLite `json_extract` / `json_each` (`datatable-where.util.ts`).
@@ -88,11 +88,11 @@ Feature modules live in `modules/<feature>/` and mirror the server. Shared API c
 One change updates every place that describes or uses it, in the same change. Never leave one copy behind.
 
 - **Logic lives once, in the service.** Validation, all-or-nothing batches and safety checks (e.g. a datatable column change that existing rows would not fit) go in `modules/<feature>/*.service.ts`. The HTTP route (UI), the Core MCP tool and the runtime proxy all call that one function; they only parse arguments and shape the result. Never re-implement a rule in a tool or route.
-- **One runtime SDK.** Change kv/secrets/datatable/storage calls only in `common/runtime-sdk/core.ts`; tools, jobs and sites all get it. A new SDK argument also needs `runtime-proxy.ts`, `core-mcp-guide.ts` and `references/runtime.md`.
-- **API key scopes are declared once.** `SCOPES` in `api-keys.service.ts` lists datatables, KV and storage; create, update, auth and the name-based Core MCP tools all loop over it. A new scope is one entry there plus its migration, a `/v1` route, a picker in `ApiKeyFormDialog` (options from `loadApiKeyScopeOptions`), a section in `apiKeyPrompt.ts` and `references/api-keys.md`.
+- **One runtime SDK.** Change kv/secrets/datatable/storage calls only in `common/runtime-sdk/core.ts`; tools, jobs and sites all get it. A new SDK argument also needs `runtime-proxy.ts`, `core-mcp-guide.ts` and `skills/agenthands/references/runtime.md`.
+- **API key scopes are declared once.** `SCOPES` in `api-keys.service.ts` lists datatables, KV and storage; create, update, auth and the name-based Core MCP tools all loop over it. A new scope is one entry there plus its migration, a `/v1` route, a picker in `ApiKeyFormDialog` (options from `loadApiKeyScopeOptions`), a section in `apiKeyPrompt.ts` and `skills/agenthands/references/api-keys.md`.
 - **Shared shapes are constants.** Repeated input schemas and texts in `core-mcp.tools.ts` (e.g. `TABLE_REF`, `NEW_COLUMNS`, `COLUMN_CHANGES`, `COLUMN_TYPES_TEXT`) are defined once and spread in.
 - **The tool catalog is the source of truth for docs.** When you add, rename or change a Core MCP tool, in the same change update:
-  - the plugin reference for its group (`plugins/agenthands/skills/agenthands/references/<group>.md`, mapped in `core-mcp-docs.ts`);
+  - the plugin skill or reference for its group (under `plugins/agenthands/skills/`, mapped in `core-mcp-docs.ts`);
   - `core-mcp-guide.ts` if it affects how code is written;
   - the README tool table: run `bun run sync:docs` (generated between `<!-- core-tools:* -->` markers, never edit by hand);
   - UI hints that name the tool (`AskClaudeHint`, empty states);
