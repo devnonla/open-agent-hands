@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-11
+
+### Security
+
+- **Tighter access checks.** All admin routes now require a signed-in user. Please update.
+- **Sign-in limits.** Repeated wrong passwords for sign-in and password-protected sites are slowed down.
+- **Security headers and Secure cookies** when served over HTTPS.
+
 ### Changed
 
 - **`install.sh` starts the server as a service on Linux.** With systemd it writes an `agenthands` unit, enables it and starts it, so the server keeps running and comes back after a reboot: a system service when run as root, a user service otherwise. Running it again updates and restarts the service. If the service does not stay up, it says so and points at the logs. `AGENTHANDS_SERVICE=0` skips it.
