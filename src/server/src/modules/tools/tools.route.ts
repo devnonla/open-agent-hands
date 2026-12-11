@@ -1,8 +1,10 @@
 import { Hono } from "hono";
+import { requireAuth } from "../../common/middleware/auth.middleware.js";
 import { BadRequestException } from "../../common/exceptions/http.exception.js";
 import { createTool, deleteTool, getTool, listTools, reorderTools, runTool, updateTool } from "./tools.service.js";
 
 const app = new Hono();
+app.use("*", requireAuth);
 
 // GET /api/tools?page=1&limit=50&sorts=-createdAt
 app.get("/", async (c) => {

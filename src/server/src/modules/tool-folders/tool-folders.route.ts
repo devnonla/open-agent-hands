@@ -1,7 +1,9 @@
 import { Hono } from "hono";
+import { requireAuth } from "../../common/middleware/auth.middleware.js";
 import { createToolFolder, deleteToolFolder, listToolFolders, reorderToolFolders, updateToolFolder } from "./tool-folders.service.js";
 
 const app = new Hono();
+app.use("*", requireAuth);
 
 // GET /api/tool-folders?page=1&limit=50&sorts=-createdAt
 app.get("/", async (c) => {

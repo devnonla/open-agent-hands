@@ -1,7 +1,9 @@
 import { Hono } from "hono";
+import { requireAuth } from "../../common/middleware/auth.middleware.js";
 import { createMyMcpServer, deleteMyMcpServer, getMyMcpServer, listMyMcpServers, rotateMyMcpServerKey, updateMyMcpServer } from "./my-mcp-servers.service.js";
 
 const app = new Hono();
+app.use("*", requireAuth);
 
 app.get("/", async (c) => c.json(await listMyMcpServers(c.req.query())));
 

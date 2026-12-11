@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 import { Hono } from "hono";
+import { escapeHtml } from "./common/html.js";
 import { cors } from "hono/cors";
 import { logger } from "hono/logger";
 
@@ -55,10 +56,34 @@ function siteAccessFromRequest(c: { req: { header: (name: string) => string | un
   };
 }
 
+function isHttpsRequest(req: Request): boolean {
+  const forwarded = req.headers.get("x-forwarded-proto")?.split(",")[0]?.trim().toLowerCase();
+  if (forwarded) return forwarded === "https";
+  return req.url.startsWith("https:");
+}
+
 export function createApp(): Hono {
   const app = new Hono();
 
   app.use("*", logger());
+  app.use("*", async (c, next) => {
+    await next();
+    const h = c.res.headers;
+    h.set("X-Content-Type-Options", "nosniff");
+    if (!h.has("Referrer-Policy")) h.set("Referrer-Policy", "strict-origin-when-cross-origin");
+    const path = c.req.path;
+    if (!path.startsWith("/public/") && !path.startsWith("/api/public/") && !h.has("Content-Security-Policy")) {
+      h.set("X-Frame-Options", "SAMEORIGIN");
+      h.set("Content-Security-Policy", "frame-ancestors 'self'");
+    }
+    if (isHttpsRequest(c.req.raw)) {
+      const cookies = h.getSetCookie();
+      if (cookies.some((v) => !/;\s*secure/i.test(v))) {
+        h.delete("Set-Cookie");
+        for (const v of cookies) h.append("Set-Cookie", /;\s*secure/i.test(v) ? v : `${v}; Secure`);
+      }
+    }
+  });
   app.use(
     "/api/*",
     cors({
@@ -138,7 +163,7 @@ export function createApp(): Hono {
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : String(err);
       const status = message.includes("not found") || message.includes("Not found") ? 404 : 500;
-      return new Response(`<!DOCTYPE html><pre style="padding:16px">${message}</pre>`, {
+      return new Response(`<!DOCTYPE html><pre style="padding:16px">${escapeHtml(message)}</pre>`, {
         status,
         headers: { "Content-Type": "text/html; charset=utf-8" },
       });

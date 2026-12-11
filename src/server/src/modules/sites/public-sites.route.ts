@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { clientIp, createAttemptLimiter } from "../../common/security/attempt-limiter.js";
 import { clearSiteAccessTokenCookieHeader, parseCookieValue, siteAccessTokenCookieHeader, siteTokenCookieName } from "../../common/middleware/auth.middleware.js";
 import { loadPublicSiteData, renderPublicSite, runPublicAction, verifySitePublicAccessToken, verifySitePublicPassword } from "./sites.service.js";
 
@@ -17,6 +18,8 @@ function siteAccessFromRequest(c: { req: { header: (name: string) => string | un
 
 const app = new Hono();
 
+const passwordLimiter = createAttemptLimiter({ max: 10, windowMs: 15 * 60_000, what: "password" });
+
 
 app.get("/:slug", async (c) => {
   const access = siteAccessFromRequest(c);
@@ -33,7 +36,16 @@ app.get("/:slug/data", async (c) => {
 app.post("/:slug/verify", async (c) => {
   const slug = c.req.param("slug");
   const body = await c.req.json<{ password?: string }>().catch(() => ({}) as { password?: string });
-  const result = await verifySitePublicPassword(slug, body.password);
+  const key = `${clientIp(c)}:${slug}`;
+  passwordLimiter.assertAllowed(key);
+  let result: Awaited<ReturnType<typeof verifySitePublicPassword>>;
+  try {
+    result = await verifySitePublicPassword(slug, body.password);
+    passwordLimiter.reset(key);
+  } catch (err) {
+    passwordLimiter.fail(key);
+    throw err;
+  }
   const headers: Record<string, string> = {};
   if (result.token) {
     headers["Set-Cookie"] = siteAccessTokenCookieHeader(slug, result.token);

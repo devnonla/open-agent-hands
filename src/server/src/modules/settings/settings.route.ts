@@ -43,6 +43,11 @@ const TIMEZONE_LIST: TimezoneItem[] = (rawTimezones as Array<{ label: string; va
 
 const app = new Hono();
 
+// GET /api/settings/timezones
+app.get("/timezones", async (c) => c.json(TIMEZONE_LIST));
+
+app.use("*", requireAuth);
+
 // GET /api/settings/values?keys=key1,key2
 app.get("/values", async (c) => {
   const raw = c.req.query("keys") ?? "";
@@ -63,11 +68,9 @@ app.patch("/", async (c) => {
 
 app.get("/sandbox", async (c) => c.json({ enabled: await isSandboxEnabled(), available: await isSandboxAvailable(), backend: sandboxBackendName(), platform: process.platform }));
 
-app.get("/public-url", requireAuth, (c) => c.json(publicUrlInfo()));
+app.get("/public-url", (c) => c.json(publicUrlInfo()));
 
-app.get("/update", requireAuth, async (c) => c.json(await getUpdateInfo()));
+app.get("/update", async (c) => c.json(await getUpdateInfo()));
 
-// GET /api/settings/timezones
-app.get("/timezones", async (c) => c.json(TIMEZONE_LIST));
 
 export default app;

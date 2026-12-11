@@ -4,12 +4,15 @@
  */
 
 import { Hono } from "hono";
+import { clientIp, createAttemptLimiter } from "../../common/security/attempt-limiter.js";
 import type { User } from "../../common/db/client.js";
 import { UnauthorizedException } from "../../common/exceptions/http.exception.js";
 import { clearAccessTokenCookieHeader } from "../../common/middleware/auth.middleware.js";
 import { changePassword, checkSetupStatus, getCurrentUser, login, logout, refreshSession, setupFirstAdmin, updateProfile } from "./auth.service.js";
 
 const app = new Hono();
+
+const loginLimiter = createAttemptLimiter({ max: 10, windowMs: 15 * 60_000, what: "sign-in" });
 
 // GET /api/auth/setup-status — PUBLIC, check if initial setup is needed
 app.get("/setup-status", async (c) => {
@@ -32,8 +35,16 @@ app.post("/setup", async (c) => {
 // POST /api/auth/login
 app.post("/login", async (c) => {
   const body = await c.req.json<{ username: string; password: string }>();
-  const result = await login(body);
-  return c.json(result);
+  const key = clientIp(c);
+  loginLimiter.assertAllowed(key);
+  try {
+    const result = await login(body);
+    loginLimiter.reset(key);
+    return c.json(result);
+  } catch (err) {
+    loginLimiter.fail(key);
+    throw err;
+  }
 });
 
 // POST /api/auth/refresh — PUBLIC, exchange refresh token for new pair
